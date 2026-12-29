@@ -198,11 +198,11 @@ namespace ArtCore.Archive
 
         TreeViewItem TreeItem(Node n, string name)
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            var row = new DockPanel { ToolTip = name };
             var i = Ui.Icon(n.Parent == null ? Fa.BoxArchive : Fa.Folder, n.Parent == null ? "accent" : "muted", 13);
             i.Width = 20;
             i.Margin = new Thickness(0, 0, 6, 0);
-            row.Children.Add(i);
+            row.Children.Add(i.DockTo(Dock.Left));
             row.Children.Add(Ui.Label(name, "text", 13));
             var t = new TreeViewItem { Header = row, Tag = n };
             if (n.Folders.Count > 0)
@@ -414,7 +414,7 @@ namespace ArtCore.Archive
             if (_s == null) return;
             var c = Chosen();
             var to = Path.Combine(Path.GetDirectoryName(_s.Path)!, Formats.BaseName(_s.Path));
-            if (Ops.Extract(this, _s, c.names == null ? "" : Sub, c.names, c.paths, to, "ask", S.OpenAfter)) Say(Loc.T("extract.done", to), (Loc.T("extract.show"), () => Ops.ShowFolder(to)));
+            if (Ops.Extract(this, _s, c.names == null ? "" : Sub, c.names, c.paths, to, "ask", S.OpenAfter)) Good(Loc.T("extract.done", to), (Loc.T("extract.show"), () => Ops.ShowFolder(to)));
         }
 
         internal void ExtractTo()
@@ -426,7 +426,7 @@ namespace ArtCore.Archive
             if (!w.Ok) return;
             var to = w.Folder;
             if (!w.Selected) c = (null, null);
-            if (Ops.Extract(this, _s, c.names == null ? "" : Sub, c.names, c.paths, to, w.Over, w.OpenAfter)) Say(Loc.T("extract.done", to), (Loc.T("extract.show"), () => Ops.ShowFolder(to)));
+            if (Ops.Extract(this, _s, c.names == null ? "" : Sub, c.names, c.paths, to, w.Over, w.OpenAfter)) Good(Loc.T("extract.done", to), (Loc.T("extract.show"), () => Ops.ShowFolder(to)));
         }
 
         internal void OpenSelected()
@@ -476,7 +476,7 @@ namespace ArtCore.Archive
             {
                 m.Items.Add(new Separator());
                 m.Items.Add(Item(Loc.T("row.copy"), Fa.Copy, CopyNames, "Ctrl+C"));
-                m.Items.Add(Item(Loc.T("delete"), Fa.Trash, DeleteSelected, "Del", _s.List.CanChange));
+                m.Items.Add(Item(Loc.T("deleteFrom"), Fa.Trash, DeleteSelected, "Del", _s.List.CanChange));
             }
             m.PlacementTarget = _list;
             m.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;

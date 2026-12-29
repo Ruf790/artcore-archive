@@ -175,6 +175,7 @@ namespace ArtCore.Archive
             File.WriteAllText(Path.Combine(src, "index.php"), "changed");
             Answer(0, "12 файлов уже есть");        // into ArtCore_Pack beside the archive: that is where the files came from
             W.ExtractHere();
+            await Shot("done");
             Eq("the whole archive over the old files", 96000L, new FileInfo(Path.Combine(src, "index.php")).Length);
             W.Go(W._s!.Root.Find("scripts")!, true);
             await Idle();
@@ -280,6 +281,9 @@ namespace ArtCore.Archive
             var work = Work.Sample(W);
             _ = W.Dispatcher.BeginInvoke(new Action(async () => { await Idle(500); await Shot("progress", work); work.Close(); }));
             work.ShowDialog();
+            W.Width = 900;
+            await Shot("narrow");
+            W.Width = 1180;
             Loc.SetLanguage("en"); W.Rebuild();
             Select("clip_4k.mp4");
             Eq("the archive stays open in another language", 1, W.Selected.Count);
@@ -352,6 +356,23 @@ namespace ArtCore.Archive
             Eq("its files", "a 1.txt|b.txt|в.txt", Directory.Exists(Path.Combine(d, "Проводник")) ? Files(Path.Combine(d, "Проводник")) : "");
             Eq("a folder to 7z", 0, await start("--7z \"" + src + "\""));
             Check("the 7z", File.Exists(src + ".7z"));
+
+            // a double click on an archive, "Open" in the menu: a start with a file, the window has to come and stay
+            foreach (var f in new[] { Path.Combine(d, "Проводник.zip"), src + ".7z" })
+            {
+                var i = new ProcessStartInfo(exe, "\"" + f + "\"") { UseShellExecute = false };
+                i.EnvironmentVariables["ARTCORE_ARCHIVE_DATA"] = Path.Combine(_dir, "data");
+                using (var p = Process.Start(i)!)
+                {
+                    await Idle(6000);
+                    p.Refresh();
+                    Check("the program started with an archive stays open", !p.HasExited);
+                    if (p.HasExited) continue;
+                    Eq("and shows it", Path.GetFileName(f) + " - " + AppInfo.Name, p.MainWindowTitle);
+                    p.CloseMainWindow();
+                    if (!p.WaitForExit(8000)) { Check("and closes", false); p.Kill(); }
+                }
+            }
 
             ShellMenu.Menu(true); ShellMenu.Types(true);
             Check("the menu is on", ShellMenu.MenuOn && ShellMenu.TypesOn);

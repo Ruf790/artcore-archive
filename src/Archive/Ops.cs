@@ -152,7 +152,7 @@ namespace ArtCore.Archive
         public static bool Delete(Window? owner, Session s, List<string> names, int count)
         {
             if (!s.List.CanChange) { Msg.Ask(owner, Loc.T("delete.cannot", s.List.TypeTitle), "OK"); return false; }
-            if (Msg.Ask(owner, Loc.Plural("delete.ask", count), Loc.T("delete"), Loc.T("cancel")) != 0) return false;
+            if (Msg.Ask(owner, Loc.Plural("delete.ask", count) + (count >= s.List.Files ? "\n\n" + Loc.T("delete.all") : ""), Loc.T("delete"), Loc.T("cancel")) != 0) return false;
             var r = Work.Run(owner, Loc.T("work.delete"), Path.GetFileName(s.Path), 0, (p, c) => Engine.Delete(s.List, names, s.Password, p, c));
             if (r.Cancelled) return false;
             if (r.Code != 0) Msg.Error(owner, Loc.T("delete.failed", Path.GetFileName(s.Path)), r);

@@ -53,6 +53,7 @@ namespace ArtCore.Archive
             };
             SourceInitialized += (s, e) => { Native.Frame(Hwnd, Ui.Theme.Dark); Edges(); };
             StateChanged += (s, e) => Edges();
+            SizeChanged += (s, e) => Narrow();
             Closing += (s, e) => Remember();
             PreviewKeyDown += Keys;
             SystemEventsTheme();
@@ -180,7 +181,7 @@ namespace ArtCore.Archive
             foot.Children.Add(_lockIcon.DockTo(Dock.Right));
             _root.Children.Add(new Border { Child = foot }.Line(new Thickness(0, 1, 0, 0)).DockTo(Dock.Bottom));
 
-            _message = new Border { Padding = new Thickness(16, 8, 10, 8), Visibility = Visibility.Collapsed }.Bg("selected").Line(new Thickness(0, 1, 0, 0));
+            _message = new Border { Padding = new Thickness(16, 8, 10, 8), Visibility = Visibility.Collapsed }.Bg("chrome").Line(new Thickness(0, 1, 0, 0));
             _root.Children.Add(_message.DockTo(Dock.Bottom));
 
             // the path
@@ -234,8 +235,22 @@ namespace ArtCore.Archive
             _tools.Children.Add(add);
             _tools.Children.Add(Ui.ToolButton(Fa.ShieldHalved, 0x3b82f6, Loc.T("test"), () => { if (_s != null) Ops.Test(this, _s); }));
             _tools.Children.Add(_viewButton = Ui.ToolButton(Fa.Eye, 0x8b5cf6, Loc.T("view"), OpenSelected));
-            _tools.Children.Add(_deleteButton = Ui.ToolButton(Fa.Trash, 0xe11d48, Loc.T("delete"), DeleteSelected));
+            _tools.Children.Add(_deleteButton = Ui.ToolButton(Fa.Trash, 0xe11d48, Loc.T("deleteFrom"), DeleteSelected));
             Tips();
+            Narrow();
+        }
+
+        /// <summary>A narrow window has no room for the words: only the icons stay, the words are in the hints.</summary>
+        void Narrow()
+        {
+            for (int i = 1; _s != null && i < _tools.Children.Count; i++)
+            {
+                var b = (Button)_tools.Children[i];
+                var t = (TextBlock)((StackPanel)b.Content).Children[1];
+                t.Visibility = ActualWidth > 0 && ActualWidth < 1110 ? Visibility.Collapsed : Visibility.Visible;
+                ((TextBlock)((StackPanel)b.Content).Children[0]).Margin = new Thickness(0, 0, t.Visibility == Visibility.Visible ? 8 : 0, 0);
+                if (b.ToolTip == null) b.ToolTip = t.Text;
+            }
         }
 
         Button? _viewButton, _deleteButton;
@@ -310,12 +325,18 @@ namespace ArtCore.Archive
         }
 
         /// <summary>A line above the state of the window; it goes by itself.</summary>
-        public void Say(string text, params (string title, Action act)[] buttons)
+        public void Say(string text, params (string title, Action act)[] buttons) => Tell(Fa.CircleInfo, "muted", text, buttons);
+        void Good(string text, params (string title, Action act)[] buttons) => Tell(Fa.CircleCheck, "good", text, buttons);
+
+        void Tell(string icon, string color, string text, (string title, Action act)[] buttons)
         {
             var d = new DockPanel();
             var x = Ui.IconButton(Fa.Xmark, Loc.T("close"), () => _message.Visibility = Visibility.Collapsed, 12, 28, 26);
             d.Children.Add(x.DockTo(Dock.Right));
             foreach (var b in buttons.Reverse()) d.Children.Add(Ui.TextButton(b.title, () => { _message.Visibility = Visibility.Collapsed; b.act(); }).DockTo(Dock.Right));
+            var sign = Ui.Icon(icon, color, 16);
+            sign.Margin = new Thickness(0, 0, 10, 0);
+            d.Children.Add(sign.DockTo(Dock.Left));
             d.Children.Add(Ui.Label(text, "text", 13));
             _message.Child = d;
             _message.Visibility = Visibility.Visible;
