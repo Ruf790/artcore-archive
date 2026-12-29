@@ -1,0 +1,354 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using ArtCore.Archive.Core;
+
+namespace ArtCore.Archive
+{
+    /// <summary>ArtCoreArchive.exe --selftest: the built program checks itself on the CI's Windows machine;
+    /// --screenshot DIR also takes pictures. Result: %TEMP%\artcore_archive_selftest.txt, exit code 0 or 1.</summary>
+    static class SelfTest
+    {
+        static readonly StringBuilder Log = new StringBuilder();
+        static readonly string LogFile = Path.Combine(Path.GetTempPath(), "artcore_archive_selftest.txt");
+        static bool _ok = true;
+        static string? _shots;
+        static MainWindow W = null!;
+        static string _dir = "";
+        static readonly Queue<Func<Dialog, Task>> Script = new Queue<Func<Dialog, Task>>();
+
+        [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+        [DllImport("user32.dll")] static extern void mouse_event(int flags, int x, int y, int data, IntPtr extra);
+
+        static void Check(string name, bool cond, object? detail = null)
+        {
+            Log.AppendLine((cond ? "OK    " : "FAIL  ") + name + (detail != null ? " — " + detail : ""));
+            if (!cond) _ok = false;
+            try { File.WriteAllText(LogFile, Log.ToString()); } catch (IOException) { }
+        }
+
+        static void Eq<T>(string name, T expected, T got) => Check(name, Equals(expected, got), Equals(expected, got) ? null : "expected <" + expected + "> got <" + got + ">");
+        static void Note(string s) => Log.AppendLine("      " + s);
+
+        public static async void Run(MainWindow w, string? shots)
+        {
+            W = w; _shots = shots;
+            var dog = new System.Threading.Timer(_ => { File.WriteAllText(LogFile, Log + "FAIL  not finished in time"); Environment.Exit(3); }, null, 240000, -1);
+            Dialog.Auto = d =>
+            {
+                if (d is Work) return;
+                if (Script.Count == 0) { Check("a window nobody expected: " + d.Title, false); d.Dispatcher.BeginInvoke(new Action(d.Close)); return; }
+                var f = Script.Dequeue();
+                d.Dispatcher.BeginInvoke(new Action(async () => { try { await Idle(); await f(d); } catch (Exception ex) { Check("window " + d.Title, false, ex); d.Close(); } }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            };
+            Msg.Answer = t => { Check("a question nobody expected", false, t); return -1; };
+            try { await All(); }
+            catch (Exception ex) { Check("no exception", false, ex); }
+            Check("all windows came", Script.Count == 0, Script.Count);
+            File.WriteAllText(LogFile, Log.ToString());
+            GC.KeepAlive(dog);
+            Temp.Clean();
+            Environment.Exit(_ok ? 0 : 1);
+        }
+
+        static async Task Idle(int ms = 200)
+        {
+            await Task.Delay(ms);
+            await Application.Current.Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        }
+
+        static async Task Shot(string name, Window? w = null)
+        {
+            if (_shots == null) return;
+            await Idle(450);
+            try
+            {
+                Native.GetWindowRect(new WindowInteropHelper(w ?? W).Handle, out var r);
+                using (var b = new System.Drawing.Bitmap(r.Right - r.Left, r.Bottom - r.Top))
+                {
+                    using (var g = System.Drawing.Graphics.FromImage(b)) g.CopyFromScreen(r.Left, r.Top, 0, 0, b.Size);
+                    Directory.CreateDirectory(_shots);
+                    b.Save(Path.Combine(_shots, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+                }
+            }
+            catch (Exception ex) { Note("shot " + name + ": " + ex.Message); }
+        }
+
+        /// <summary>The next question gets this answer.</summary>
+        static void Answer(int n, string has = "")
+        {
+            var before = Msg.Answer;
+            Msg.Answer = t => { Msg.Answer = before; Check("the question is the right one", t.Contains(has), t.Replace("\n", " | ")); return n; };
+        }
+
+        static void Write(string path, int size, int seed, bool soft)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var b = new byte[size];
+            var r = new Random(seed);
+            if (soft) for (int i = 0; i < size; i++) b[i] = (byte)(32 + (i * 7 / (1 + seed) + r.Next(6)) % 60); else r.NextBytes(b);
+            File.WriteAllBytes(path, b);
+            File.SetLastWriteTime(path, new DateTime(2026, 12, 20 + seed % 9, 10 + seed % 12, 7 * seed % 60, 0));
+        }
+
+        static string Files(string d) => string.Join("|", Directory.GetFiles(d, "*", SearchOption.AllDirectories).Select(f => f.Substring(d.Length + 1)).OrderBy(x => x, StringComparer.Ordinal));
+        static string Names() => string.Join("|", W.Rows.Select(r => r.Name));
+        static void Select(params string[] names)
+        {
+            var l = List();
+            l.SelectedItems.Clear();
+            foreach (var r in W.Rows) if (names.Contains(r.Name)) l.SelectedItems.Add(r);
+        }
+        static ListView List() => (ListView)((Grid)Find<GridSplitter>(W)!.Parent).Children.OfType<ListView>().First();
+
+        static T? Find<T>(DependencyObject d) where T : DependencyObject
+        {
+            for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(d); i++)
+            {
+                var c = System.Windows.Media.VisualTreeHelper.GetChild(d, i);
+                if (c is T t) return t;
+                var x = Find<T>(c);
+                if (x != null) return x;
+            }
+            return null;
+        }
+
+        static async Task All()
+        {
+            W.Width = 1180; W.Height = 720; W.Left = 40; W.Top = 40;
+            App.Settings.Theme = "light"; App.Theme();
+            App.Settings.OpenAfter = false;
+            await Idle(700);
+            await Shot("welcome");
+            _dir = Path.Combine(Path.GetTempPath(), "artcore archive тест");
+            if (Directory.Exists(_dir)) Jobs.Remove(_dir);
+            var src = Path.Combine(_dir, "ArtCore_Pack");
+            Write(Path.Combine(src, "covers", "front.png"), 90000, 1, false);
+            Write(Path.Combine(src, "covers", "back.png"), 70000, 2, false);
+            Write(Path.Combine(src, "scripts", "getrss.js"), 60000, 3, true);
+            Write(Path.Combine(src, "scripts", "css", "style.css"), 30000, 4, true);
+            Write(Path.Combine(src, "01 - Hardcore Intro.flac"), 2400000, 5, false);
+            Write(Path.Combine(src, "02 - 170 BPM Kick.wav"), 1900000, 6, true);
+            Write(Path.Combine(src, "cover.png"), 410000, 7, false);
+            Write(Path.Combine(src, "index.php"), 96000, 8, true);
+            Write(Path.Combine(src, "читай меня.txt"), 3100, 9, true);
+            Write(Path.Combine(src, "clip_4k.mp4"), 5200000, 10, false);
+            Write(Path.Combine(src, "backup.sql"), 2120000, 11, true);
+            Write(Path.Combine(src, "setup.exe"), 150000, 12, false);
+            var top = Directory.GetFileSystemEntries(src).ToList();
+
+            // ------------------------------------------------------------ a new archive through its window
+            Script.Enqueue(async d =>
+            {
+                var c = (CreateWindow)d;
+                c.Fill(_dir, "ArtCore_Pack", "zip", "пароль", "пароль");
+                c.Accept();
+                Eq("a Russian password is no good for ZIP", Loc.T("create.passLatin"), c.Error);
+                c.Fill(_dir, "ArtCore_Pack", "7z", "па роль\"1", "другой");
+                c.Accept();
+                Eq("the passwords differ", Loc.T("create.passDiffer"), c.Error);
+                await Shot("create", d);
+                c.Fill(_dir, "ArtCore_Pack.zip", "7z", "", "");
+                c.Accept();
+            });
+            W.NewArchive(top);
+            await Idle();
+            var zip = Path.Combine(_dir, "ArtCore_Pack.zip");
+            Check("the archive is there and open", File.Exists(zip) && W._s?.Path == zip, W._s?.Path);
+            Eq("nothing else is left beside it", "ArtCore_Pack|ArtCore_Pack.zip", string.Join("|", Directory.GetFileSystemEntries(_dir).Select(Path.GetFileName).OrderBy(x => x, StringComparer.Ordinal)));
+            Eq("rows", "covers|scripts|01 - Hardcore Intro.flac|02 - 170 BPM Kick.wav|backup.sql|clip_4k.mp4|cover.png|index.php|setup.exe|читай меня.txt", Names());
+            Select("02 - 170 BPM Kick.wav", "cover.png");
+            await Shot("light");
+            App.Settings.Theme = "dark"; App.Theme();
+            await Shot("dark");
+            Script.Enqueue(async d => { await Shot("settings-dark", d); d.Close(); });
+            new SettingsWindow(W).ShowDialog();
+            App.Settings.Theme = "light"; App.Theme();
+
+            // ------------------------------------------------------------ unpacking
+            var to = Path.Combine(_dir, "out");
+            Script.Enqueue(async d => { await Shot("extract", d); ((ExtractWindow)d).Fill(to, false); });
+            W.ExtractTo();
+            Eq("only the chosen ones", "02 - 170 BPM Kick.wav|cover.png", Files(to));
+            File.WriteAllText(Path.Combine(to, "cover.png"), "old");
+            Answer(1, "2 файла уже есть");
+            Script.Enqueue(d => { ((ExtractWindow)d).Fill(to, false); return Task.CompletedTask; });
+            W.ExtractTo();
+            Eq("the old one was kept", "old", File.ReadAllText(Path.Combine(to, "cover.png")));
+            Select();
+            File.WriteAllText(Path.Combine(src, "index.php"), "changed");
+            Answer(0, "12 файлов уже есть");        // into ArtCore_Pack beside the archive: that is where the files came from
+            W.ExtractHere();
+            Eq("the whole archive over the old files", 96000L, new FileInfo(Path.Combine(src, "index.php")).Length);
+            W.Go(W._s!.Root.Find("scripts")!, true);
+            await Idle();
+            Eq("rows of a folder", "css|getrss.js", Names());
+            to = Path.Combine(_dir, "out2");
+            Select("css");
+            Script.Enqueue(d => { ((ExtractWindow)d).Fill(to, false); return Task.CompletedTask; });
+            W.ExtractTo();
+            Eq("the open folder is left out of the path", @"css\style.css", Files(to));
+
+            // ------------------------------------------------------------ adding, deleting, looking
+            var more = Path.Combine(_dir, "новый файл.txt");
+            File.WriteAllText(more, "новый");
+            W.AddFiles(new List<string> { more });
+            await Idle();
+            Eq("added into the open folder", "css|getrss.js|новый файл.txt", Names());
+            Select("новый файл.txt");
+            W.OpenSelected();
+            Eq("a look at a file", "новый", W.LastView.Length > 0 ? File.ReadAllText(W.LastView) : "");
+            Check("the copy is read only", W.LastView.Length > 0 && new FileInfo(W.LastView).IsReadOnly);
+            Answer(0, "Удалить из архива 1 файл");
+            W.DeleteSelected();
+            await Idle();
+            Eq("deleted", "css|getrss.js", Names());
+            W.Go(W._s!.Root, true);
+            Select("setup.exe");
+            W.LastView = "";
+            Answer(0, "«setup.exe» это программа");
+            W.OpenSelected();
+            Eq("a program does not start without a yes", "", W.LastView);
+            var find = Find<TextBox>(W)!;
+            find.Text = "ст";
+            await Idle(400);
+            find.Text = "css";
+            await Idle(400);
+            Eq("search in all folders", "css|style.css", Names());
+            await Shot("search");
+            find.Text = "";
+            await Idle(400);
+            Answer(0, "в порядке");
+            Check("test", Ops.Test(W, W._s!));
+
+            // ------------------------------------------------------------ a password and hidden names
+            var secret = Path.Combine(_dir, "secret.7z");
+            Eq("a locked 7z", secret, Ops.Pack(W, secret, top, new CreateOptions { Password = "па роль\"1", HideNames = true }));
+            Script.Enqueue(d => { var p = (PasswordWindow)d; p.Field.Value = "нет"; p.Accept(); return Task.CompletedTask; });
+            Script.Enqueue(async d => { await Shot("password", d); var p = (PasswordWindow)d; p.Field.Value = "па роль\"1"; p.Accept(); });
+            Check("opens with the second password", W.OpenFile(secret));
+            Check("names are hidden", W._s!.List.HeadersEncrypted);
+            to = Path.Combine(_dir, "secret");
+            W.ExtractHere();
+            Eq("unpacked with the password", 12, Directory.Exists(to) ? Directory.GetFiles(to, "*", SearchOption.AllDirectories).Length : 0);
+            Check("the same bytes", File.ReadAllBytes(Path.Combine(to, "clip_4k.mp4")).SequenceEqual(File.ReadAllBytes(Path.Combine(src, "clip_4k.mp4"))));
+            Script.Enqueue(async d => { await Shot("info", d); d.Close(); });
+            new InfoWindow(W, W._s.List, true).ShowDialog();
+
+            // ------------------------------------------------------------ RAR
+            var samples = Environment.GetEnvironmentVariable("AA_SAMPLES") ?? "";
+            if (Directory.Exists(samples))
+            {
+                var rar = Path.Combine(_dir, "vols.part2.rar");
+                foreach (var n in new[] { "1", "2", "3" }) File.Copy(Path.Combine(samples, "rar3-vols.part" + n + ".rar"), Path.Combine(_dir, "vols.part" + n + ".rar"), true);
+                Check("a middle volume of a RAR", W.OpenFile(rar));
+                await Shot("rar");
+                Select();
+                W.ExtractHere();
+                Eq("RAR volumes are unpacked", @"vols\bigfile.txt|vols\smallfile.txt", Files(Path.Combine(_dir, "vols")));
+                File.Copy(Path.Combine(samples, "rar5-subdirs.rar"), Path.Combine(_dir, "sub.rar"), true);
+                Check("RAR 5", W.OpenFile(Path.Combine(_dir, "sub.rar")));
+                Answer(1, "В архив RAR5 нельзя добавить");
+                W.AddFiles(new List<string> { more });
+            }
+            else Note("no RAR samples");
+
+            // ------------------------------------------------------------ dragging out with the real mouse
+            W.OpenFile(zip);
+            await Idle();
+            await Drag();
+
+            // ------------------------------------------------------------ the progress window, English
+            var work = Work.Sample(W);
+            work.Show();
+            await Idle(400);
+            await Shot("progress", work);
+            work.Close();
+            Loc.SetLanguage("en"); W.Rebuild();
+            Select("clip_4k.mp4");
+            await Shot("english");
+            Loc.SetLanguage("ru"); W.Rebuild();
+            await Processes(src, more);
+        }
+
+        /// <summary>From the list into another window: the files have to be on the disk when they are dropped.</summary>
+        static async Task Drag()
+        {
+            string got = "";
+            long size = 0;
+            var target = new Window { Width = 300, Height = 300, Left = 1240, Top = 200, AllowDrop = true, Topmost = true, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual, Background = System.Windows.Media.Brushes.LightGray, Content = new Border { Background = System.Windows.Media.Brushes.LightGray } };
+            target.DragOver += (s, e) => { e.Effects = DragDropEffects.Copy; e.Handled = true; };
+            target.Drop += (s, e) =>
+            {
+                var f = (string[])e.Data.GetData(DataFormats.FileDrop);
+                got = string.Join("|", f.Select(x => Path.GetFileName(x) + (File.Exists(x) ? "+" : Directory.Exists(x) ? "/" : "-")));
+                size = f.Where(File.Exists).Sum(x => new FileInfo(x).Length);
+                e.Handled = true;
+            };
+            target.Show();
+            await Idle(400);
+            Select("covers", "cover.png");
+            var l = List();
+            await Idle();
+            var item = (ListViewItem)l.ItemContainerGenerator.ContainerFromItem(W.Rows.First(r => r.Name == "cover.png"));
+            var a = item.PointToScreen(new Point(80, 12));
+            var b = target.PointToScreen(new Point(150, 150));
+            await Task.Run(async () =>
+            {
+                SetCursorPos((int)a.X, (int)a.Y); await Task.Delay(150);
+                mouse_event(2, 0, 0, 0, IntPtr.Zero); await Task.Delay(150);
+                for (int i = 1; i <= 25; i++) { SetCursorPos((int)(a.X + (b.X - a.X) * i / 25), (int)(a.Y + (b.Y - a.Y) * i / 25)); mouse_event(1, 1, 0, 0, IntPtr.Zero); await Task.Delay(25); }
+                await Task.Delay(200);
+                mouse_event(4, 0, 0, 0, IntPtr.Zero);
+            });
+            for (int i = 0; i < 40 && (W._dragging || got == ""); i++) await Idle(100);
+            Eq("dragged out: a folder and a file, both are there", "covers/|cover.png+", got);
+            Eq("with all bytes", 410000L, size);
+            target.Close();
+        }
+
+        /// <summary>Explorer's menu: the program is started as Explorer does it.</summary>
+        static async Task Processes(string src, string more)
+        {
+            var exe = Process.GetCurrentProcess().MainModule!.FileName;
+            Task<int> start(string args) => Task.Run(() =>
+            {
+                var i = new ProcessStartInfo(exe, args) { UseShellExecute = false };
+                i.EnvironmentVariables["ARTCORE_ARCHIVE_DATA"] = Path.Combine(_dir, "data");
+                using (var p = Process.Start(i)!)
+                {
+                    if (p.WaitForExit(40000)) return p.ExitCode;
+                    p.Kill();
+                    return -100;
+                }
+            });
+            var d = Path.Combine(_dir, "Проводник");
+            Directory.CreateDirectory(d);
+            foreach (var n in new[] { "a 1.txt", "b.txt", "в.txt" }) File.WriteAllText(Path.Combine(d, n), n);
+            // three chosen files: three starts, one archive
+            var r = await Task.WhenAll(new[] { "a 1.txt", "b.txt", "в.txt" }.Select(n => start("--zip \"" + Path.Combine(d, n) + "\"")));
+            Eq("three starts end well", "0|0|0", string.Join("|", r));
+            Eq("one archive for them", "a 1.txt|b.txt|Проводник.zip|в.txt", string.Join("|", Files(d).Split('|').OrderBy(x => x.Contains(".zip") ? 2 : x[0] == 'в' ? 3 : 1)));
+            Engine.List(Path.Combine(d, "Проводник.zip"), null, out var l);
+            Eq("with three files", 3, l.Files);
+            Eq("extract to its own folder", 0, await start("--folder \"" + Path.Combine(d, "Проводник.zip") + "\""));
+            Eq("its files", "a 1.txt|b.txt|в.txt", Directory.Exists(Path.Combine(d, "Проводник")) ? Files(Path.Combine(d, "Проводник")) : "");
+            Eq("a folder to 7z", 0, await start("--7z \"" + src + "\""));
+            Check("the 7z", File.Exists(src + ".7z"));
+
+            ShellMenu.Menu(true); ShellMenu.Types(true);
+            Check("the menu is on", ShellMenu.MenuOn && ShellMenu.TypesOn);
+            ShellMenu.Menu(false); ShellMenu.Types(false);
+            Check("the menu is off", !ShellMenu.MenuOn && !ShellMenu.TypesOn);
+            Check("nothing of it stays", Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes\*\shell\ArtCoreArchive") == null && Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\ArtCore\ArtCoreArchive") == null);
+        }
+    }
+}
