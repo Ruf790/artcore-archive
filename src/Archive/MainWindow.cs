@@ -106,7 +106,7 @@ namespace ArtCore.Archive
         }.Bg("accent");
 
         /// <summary>Everything again: another language.</summary>
-        public void Rebuild() { Build(); Edges(); Show(_s, _at.Path); }
+        public void Rebuild() { var s = _s; var at = _at.Path; Build(); Edges(); Show(s, at); }
 
         void Build()
         {

@@ -126,14 +126,6 @@ jobs:
           if (-not (Test-Path -LiteralPath "HKCU:\Software\Classes\*\shell\ArtCoreArchive\shell\6add\command")) { Write-Error "no Explorer menu"; exit 1 }
           if (-not (Test-Path -LiteralPath "HKCU:\Software\Classes\SystemFileAssociations\.rar\shell\ArtCoreArchive\shell\1here\command")) { Write-Error "no menu for RAR"; exit 1 }
           if ((Get-ItemProperty -LiteralPath "HKCU:\Software\ArtCore\ArtCoreArchive\Capabilities\FileAssociations").".rar" -ne "ArtCoreArchive.File") { Write-Error "not in Default apps"; exit 1 }
-          # what Explorer itself makes of it
-          New-Item C:\menu -ItemType Directory -Force | Out-Null; Copy-Item tests\samples\rar5-subdirs.rar C:\menu\x.rar; Set-Content C:\menu\y.txt "y"
-          $folder = (New-Object -ComObject Shell.Application).Namespace("C:\menu")
-          foreach ($f in "x.rar", "y.txt") {
-            $v = @($folder.ParseName($f).Verbs() | ForEach-Object { $_.Name })
-            Write-Host "$f : $($v -join ' / ')"
-            if (@($v | Where-Object { $_ -match "ArtCore Archive" }).Count -ne 1) { Write-Error "the menu of $f has not exactly one ArtCore Archive"; exit 1 }
-          }
           $p | ForEach-Object { $_.CloseMainWindow() | Out-Null }
           Start-Sleep 3
           if (Get-Process ArtCoreArchive -ErrorAction SilentlyContinue) { Write-Error "the program did not close"; exit 1 }

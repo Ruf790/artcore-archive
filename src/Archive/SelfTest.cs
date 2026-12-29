@@ -282,6 +282,7 @@ namespace ArtCore.Archive
             work.ShowDialog();
             Loc.SetLanguage("en"); W.Rebuild();
             Select("clip_4k.mp4");
+            Eq("the archive stays open in another language", 1, W.Selected.Count);
             await Shot("english");
             Loc.SetLanguage("ru"); W.Rebuild();
             await Processes(src, more);
@@ -354,6 +355,25 @@ namespace ArtCore.Archive
 
             ShellMenu.Menu(true); ShellMenu.Types(true);
             Check("the menu is on", ShellMenu.MenuOn && ShellMenu.TypesOn);
+            Native.TypesChanged();
+            var h = new WindowInteropHelper(W).Handle;
+            Environment.SetEnvironmentVariable("ARTCORE_ARCHIVE_DATA", Path.Combine(_dir, "data"));      // for the copies that Windows starts
+            var e = Path.Combine(_dir, "menu");
+            foreach (var n in new[] { "1.txt", "2.txt", "3.txt" }) Write(Path.Combine(e, n), 500, 1, true);
+            string[] at(params string[] n) => n.Select(x => Path.Combine(e, x)).ToArray();
+            async Task<bool> comes(string f) { for (int i = 0; i < 100; i++) { if (File.Exists(f)) return true; await Idle(100); } return false; }
+            var items = ExplorerProbe.Menu(h, at("1.txt", "2.txt", "3.txt"), "Сжать в ZIP", out var top);
+            Eq("Explorer's menu for files", "Добавить в архив…|Сжать в ZIP|Сжать в 7z", string.Join("|", items));
+            if (items.Count == 0) Note(top);
+            Check("a click on Compress to ZIP", await comes(Path.Combine(e, "menu.zip")));
+            Engine.List(Path.Combine(e, "menu.zip"), null, out l);
+            Eq("all three are in one archive", 3, l.Files);
+            foreach (var n in new[] { "1.txt", "2.txt", "3.txt" }) File.Delete(Path.Combine(e, n));
+            items = ExplorerProbe.Menu(h, at("menu.zip"), "Извлечь сюда", out top);
+            Eq("Explorer's menu for an archive, only once", "Извлечь сюда|Извлечь в свою папку|Открыть|Проверить архив|Добавить в архив…", string.Join("|", items));
+            if (items.Count == 0) Note(top);
+            Check("a click on Extract here", await comes(Path.Combine(e, "3.txt")));
+            Eq("Explorer's menu for a folder", "Добавить в архив…|Сжать в ZIP|Сжать в 7z", string.Join("|", ExplorerProbe.Menu(h, new[] { e }, null, out _)));
             ShellMenu.Menu(false); ShellMenu.Types(false);
             Check("the menu is off", !ShellMenu.MenuOn && !ShellMenu.TypesOn);
             Check("nothing of it stays", Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes\*\shell\ArtCoreArchive") == null && Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\ArtCore\ArtCoreArchive") == null);
