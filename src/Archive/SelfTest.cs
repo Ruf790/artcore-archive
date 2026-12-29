@@ -284,7 +284,7 @@ namespace ArtCore.Archive
                 await Shot("rar");
                 Select();
                 W.ExtractHere();
-                Eq("RAR volumes are unpacked", @"vols\bigfile.txt|vols\smallfile.txt", Files(Path.Combine(_dir, "vols")));
+                Eq("RAR volumes are unpacked", "bigfile.txt|smallfile.txt", Files(Path.Combine(_dir, "vols")));
                 File.Copy(Path.Combine(samples, "rar5-subdirs.rar"), Path.Combine(_dir, "sub.rar"), true);
                 Check("RAR 5", W.OpenFile(Path.Combine(_dir, "sub.rar")));
                 Answer(1, "В архив RAR5 нельзя добавить");
@@ -373,6 +373,7 @@ namespace ArtCore.Archive
 
         static async Task Making(List<string> top, string samples)
         {
+            await Idle();
             var to = Path.Combine(_dir, "new");
             Directory.CreateDirectory(to);
             Profile? p = null;
