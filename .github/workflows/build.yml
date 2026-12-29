@@ -128,20 +128,21 @@ jobs:
           if ((Get-ItemProperty -LiteralPath "HKCU:\Software\ArtCore\ArtCoreArchive\Capabilities\FileAssociations").".rar" -ne "ArtCoreArchive.rar") { Write-Error "not in Default apps"; exit 1 }
           $icon = (Get-ItemProperty -LiteralPath "HKCU:\Software\Classes\ArtCoreArchive.rar\DefaultIcon")."(default)"
           if (-not $icon -or -not (Test-Path -LiteralPath $icon)) { Write-Error "no icon for RAR: $icon"; exit 1 }
-          # the program is chosen for RAR and 7z: what a fresh process of Windows shows
+          # What Windows shows for the types. This machine runs as administrator, there the shell reads types only from HKLM: a copy for the test
           New-Item C:\look -ItemType Directory -Force | Out-Null
-          foreach ($x in "rar", "7z") { New-Item -Force "HKCU:\Software\Classes\.$x" | Out-Null; Set-ItemProperty "HKCU:\Software\Classes\.$x" -Name "(default)" -Value "ArtCoreArchive.$x"; Set-Content "C:\look\a.$x" "x" }
-          powershell -NoProfile -Command {
+          foreach ($x in "rar", "7z") {
+            reg copy "HKCU\Software\Classes\ArtCoreArchive.$x" "HKLM\Software\Classes\ArtCoreArchive.$x" /s /f | Out-Null
+            reg add "HKCU\Software\Classes\.$x" /ve /d "ArtCoreArchive.$x" /f | Out-Null
+            Set-Content "C:\look\a.$x" "x"
+          }
+          $types = powershell -NoProfile -Command {
             Add-Type -AssemblyName System.Drawing
             $n = (New-Object -ComObject Shell.Application).Namespace("C:\look")
-            foreach ($x in "rar", "7z") {
-              "$x : " + $n.ParseName("a.$x").Type
-              [System.Drawing.Icon]::ExtractAssociatedIcon("C:\look\a.$x").ToBitmap().Save("C:\look\$x.png")
-              cmd /c "assoc .$x"; reg query "HKCR\ArtCoreArchive.$x" /s
-            }
-            whoami /groups | Select-String "Label"
+            foreach ($x in "rar", "7z") { $n.ParseName("a.$x").Type; [System.Drawing.Icon]::ExtractAssociatedIcon("C:\look\a.$x").ToBitmap().Save("C:\look\$x.png") }
           }
-          $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\look\rar.png")); Write-Host "PNG:$b"
+          Write-Host "types: $($types -join ', ')"
+          foreach ($x in "rar", "7z") { Write-Host "PNG:$x=$([Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\look\$x.png")))"; reg delete "HKLM\Software\Classes\ArtCoreArchive.$x" /f | Out-Null; reg delete "HKCU\Software\Classes\.$x" /ve /f | Out-Null }
+          if (($types -join ", ") -notmatch "RAR.*7Z") { Write-Error "the types have no names of their own"; exit 1 }
           $p | ForEach-Object { $_.CloseMainWindow() | Out-Null }
           Start-Sleep 3
           if (Get-Process ArtCoreArchive -ErrorAction SilentlyContinue) { Write-Error "the program did not close"; exit 1 }
