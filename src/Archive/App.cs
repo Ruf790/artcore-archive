@@ -90,7 +90,12 @@ namespace ArtCore.Archive
                 ShutdownMode = ShutdownMode.OnMainWindowClose;
                 w.Show();
                 if (SelfTestMode) Dispatcher.BeginInvoke(new Action(() => SelfTest.Run(w, shots)));
-                else w.Started(args.Select(FullPath).ToList());
+                else
+                {
+                    // from inside the message loop: before it runs an await comes back on another thread
+                    var files = args.Select(FullPath).ToList();
+                    w.Started(files);
+                }
                 return Run();
             }
             finally { Temp.Clean(); }
