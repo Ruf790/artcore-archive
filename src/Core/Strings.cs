@@ -32,6 +32,8 @@ namespace ArtCore.Archive.Core
             Add("test", "Проверить", "Test");
             Add("view", "Просмотр", "View");
             Add("delete", "Удалить", "Delete");
+            Add("deleteFrom", "Удалить из архива", "Delete from the archive");
+            Add("delete.all", "Это всё, что в нём есть: архив останется пустым.", "This is all there is in it: the archive will be empty.");
             Add("find", "Найти в архиве", "Find in the archive");
             Add("up", "На уровень вверх", "One level up");
             Add("settings", "Настройки", "Settings");
