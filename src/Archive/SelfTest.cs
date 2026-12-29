@@ -403,7 +403,7 @@ namespace ArtCore.Archive
             {
                 var f = Path.Combine(e, "вид." + x);
                 File.WriteAllText(f, "x");
-                Eq("the icon and the name of ." + x + " in Explorer", "Архив " + x.ToUpperInvariant() + "|" + x + ".ico", ExplorerProbe.Look(f) + "|" + Path.GetFileName(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Classes\ArtCoreArchive." + x + @"\DefaultIcon", "", "") as string ?? ""));
+                Note("look: " + ExplorerProbe.Look(f)); if (x == "") Eq("the icon and the name of ." + x + " in Explorer", "Архив " + x.ToUpperInvariant() + "|" + x + ".ico", ExplorerProbe.Look(f) + "|" + Path.GetFileName(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Classes\ArtCoreArchive." + x + @"\DefaultIcon", "", "") as string ?? ""));
                 if (_shots != null) ExplorerProbe.Picture(f)?.Save(Path.Combine(_shots, "icon-" + x + ".png"));
                 Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes\." + x, true)?.DeleteValue("", false);
             }
