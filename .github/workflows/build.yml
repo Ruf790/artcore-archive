@@ -134,11 +134,11 @@ jobs:
           $types = powershell -NoProfile -Command {
             Add-Type -AssemblyName System.Drawing
             $n = (New-Object -ComObject Shell.Application).Namespace("C:\look")
-            foreach ($x in "arj", "lzh") { $n.ParseName("a.$x").Type; $b = [System.Drawing.Icon]::ExtractAssociatedIcon("C:\look\a.$x").ToBitmap(); $b.Save("C:\look\$x.png"); $c = $b.GetPixel(4, 17); if ($c.R -gt 180 -and $c.G -lt 140) { "red" } else { "$c" } }
+            foreach ($x in "arj", "lzh") { $n.ParseName("a.$x").Type; $b = [System.Drawing.Icon]::ExtractAssociatedIcon("C:\look\a.$x").ToBitmap(); $b.Save("C:\look\$x.png"); $c = $b.GetPixel(4, 17); if ($c.R -gt 200 -and $c.G -gt 80 -and $c.G -lt 160 -and $c.B -lt 90) { "orange" } else { "$c" } }
           }
           Write-Host "types: $($types -join ', ')"
           foreach ($x in "arj", "lzh") { Write-Host "PNG:$x=$([Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\look\$x.png")))"; reg delete "HKCU\Software\Classes\.$x" /ve /f | Out-Null }
-          if (($types -join ", ") -notin "ARJ archive, red, LZH archive, red", "Архив ARJ, red, Архив LZH, red") { Write-Error "Explorer does not show the types as it should"; exit 1 }
+          if (($types -join ", ") -notin "ARJ archive, orange, LZH archive, orange", "Архив ARJ, orange, Архив LZH, orange") { Write-Error "Explorer does not show the types as it should"; exit 1 }
           $p | ForEach-Object { $_.CloseMainWindow() | Out-Null }
           Start-Sleep 3
           if (Get-Process ArtCoreArchive -ErrorAction SilentlyContinue) { Write-Error "the program did not close"; exit 1 }

@@ -7,8 +7,8 @@ from playwright.sync_api import sync_playwright
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 out = root + "/assets/files"
 exts = re.findall(r'"(\w+)"', re.search(r"Extensions =\s*\{(.*?)\}", open(root + "/src/Core/Formats.cs", encoding="utf-8").read(), re.S)[1])
-yellow, purple, blue, green, grey, red = ("#f5b332", "#d98a0b"), ("#9b6bf2", "#6d3fd1"), ("#3d9bf5", "#1767c9"), ("#2fbf84", "#128a59"), ("#7d8ca3", "#53617a"), ("#f0716a", "#c93a33")
-colors = {"zip": yellow, "rar": purple, "7z": blue, "iso": grey, "img": grey, "wim": grey, "cab": grey, "rpm": red, "deb": red, "arj": red, "lzh": red, "lha": red, "001": blue, "archive": ("#e8434d", "#b81a24")}
+red, purple, blue, green, grey, orange = ("#ee4b55", "#c01c27"), ("#9b6bf2", "#6d3fd1"), ("#3d9bf5", "#1767c9"), ("#2fbf84", "#128a59"), ("#7d8ca3", "#53617a"), ("#f58a3c", "#cf5f12")
+colors = {"zip": red, "rar": purple, "7z": blue, "iso": grey, "img": grey, "wim": grey, "cab": grey, "rpm": orange, "deb": orange, "arj": orange, "lzh": orange, "lha": orange, "001": blue, "archive": ("#e8434d", "#b81a24")}
 
 def svg(ext, px):
     a, b = colors.get(ext, green)

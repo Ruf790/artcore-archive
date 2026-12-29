@@ -2,7 +2,7 @@
 ; Build: run build.bat (dotnet build first, then this script). Expects the program in dist\ArtCoreArchive\.
 
 #define AppName      "ArtCore Archive"
-#define AppVersion   "1.0.2"
+#define AppVersion   "1.0.3"
 #define AppPublisher "ArtCore"
 #define AppURL       "https://github.com/Ruf790/artcore-archive"
 #define AppExe       "ArtCoreArchive.exe"
