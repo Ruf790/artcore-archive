@@ -44,6 +44,29 @@ namespace ArtCore.Archive
         [DllImport("user32.dll")] static extern IntPtr GetSubMenu(IntPtr m, int i);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetMenuString(IntPtr m, uint i, StringBuilder s, int max, uint flags);
 
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct SHFILEINFO { public IntPtr icon; public int index; public uint attr; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string name; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)] public string type; }
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SHGetFileInfo(string path, uint attr, ref SHFILEINFO i, int size, uint flags);
+
+        /// <summary>The icon file and the name of the type that Explorer shows for this file.</summary>
+        public static string Look(string file)
+        {
+            var i = new SHFILEINFO();
+            SHGetFileInfo(file, 0, ref i, Marshal.SizeOf(i), 0x1000 /* where the icon is */);
+            var icon = i.name;
+            i = new SHFILEINFO();
+            SHGetFileInfo(file, 0, ref i, Marshal.SizeOf(i), 0x400 /* type */);
+            return System.IO.Path.GetFileName(icon ?? "") + "|" + i.type;
+        }
+
+        /// <summary>A picture of the icon as Explorer draws it.</summary>
+        public static System.Drawing.Bitmap? Picture(string file)
+        {
+            var i = new SHFILEINFO();
+            SHGetFileInfo(file, 0, ref i, Marshal.SizeOf(i), 0x100);
+            return i.icon == IntPtr.Zero ? null : System.Drawing.Icon.FromHandle(i.icon).ToBitmap();
+        }
+
         static string Text(IntPtr m, int i) { var s = new StringBuilder(300); GetMenuString(m, (uint)i, s, 300, 0x400); return s.ToString().Replace("&", ""); }
 
         /// <summary>The items of the submenu "ArtCore Archive" ("" first when there are more submenus of that name). choose: this one is clicked.</summary>

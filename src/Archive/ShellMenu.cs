@@ -69,6 +69,8 @@ namespace ArtCore.Archive
             }
         }
 
+        static string Look(string ext) => Classes + @"SystemFileAssociations\." + ext;
+
         public static bool TypesOn
         {
             get { using (var k = Registry.CurrentUser.OpenSubKey(Classes + ProgId + @"\shell\open\command")) return k?.GetValue("") is string s && s.StartsWith("\"" + Exe + "\"", StringComparison.OrdinalIgnoreCase); }
@@ -84,13 +86,23 @@ namespace ArtCore.Archive
                 cu.DeleteSubKeyTree(Classes + @"Applications\" + AppInfo.ExeName, false);
                 cu.DeleteSubKeyTree(@"Software\ArtCore\ArtCoreArchive", false);
                 using (var k = cu.OpenSubKey(@"Software\RegisteredApplications", true)) k?.DeleteValue(AppInfo.Name, false);
-                foreach (var e in Formats.Extensions) using (var k = cu.OpenSubKey(Classes + "." + e + @"\OpenWithProgids", true)) k?.DeleteValue(ProgId, false);
+                foreach (var e in Formats.Extensions)
+                {
+                    using (var k = cu.OpenSubKey(Classes + "." + e + @"\OpenWithProgids", true)) k?.DeleteValue(ProgId, false);
+                    bool mine;
+                    using (var k = cu.OpenSubKey(Look(e) + @"\DefaultIcon")) mine = k?.GetValue("") is string s && s.IndexOf("ArtCore", StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (!mine) continue;
+                    cu.DeleteSubKeyTree(Look(e) + @"\DefaultIcon", false);
+                    using (var k = cu.OpenSubKey(Look(e), true)) k?.DeleteValue("FriendlyTypeName", false);
+                }
                 return;
             }
             void set(string path, string name, string value) { using (var k = cu.CreateSubKey(path)) k.SetValue(name, value); }
             var command = "\"" + Exe + "\" \"%1\"";
-            set(Classes + ProgId, "", Loc.T("type.archive"));
-            set(Classes + ProgId + @"\DefaultIcon", "", Exe + ",0");
+            // One type for all archives, so that the choice of the user stays. It has no icon and no name of its own:
+            // Windows then takes the ones of the extension, each format has its own there. Other programs have icons in their types, theirs stay.
+            cu.DeleteSubKeyTree(Classes + ProgId + @"\DefaultIcon", false);
+            using (var k = cu.CreateSubKey(Classes + ProgId)) k.DeleteValue("", false);
             set(Classes + ProgId + @"\shell\open\command", "", command);
             set(Classes + @"Applications\" + AppInfo.ExeName, "FriendlyAppName", AppInfo.Name);
             set(Classes + @"Applications\" + AppInfo.ExeName + @"\shell\open\command", "", command);
@@ -102,6 +114,8 @@ namespace ArtCore.Archive
             {
                 set(Classes + "." + e + @"\OpenWithProgids", ProgId, "");
                 set(Capabilities + @"\FileAssociations", "." + e, ProgId);
+                set(Look(e) + @"\DefaultIcon", "", System.IO.Path.Combine(AppPaths.AppDir, "icons", e + ".ico"));
+                set(Look(e), "FriendlyTypeName", Loc.T("kind.archive", e.ToUpperInvariant()));
             }
         }
 
