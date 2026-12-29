@@ -11,6 +11,7 @@ namespace ArtCore.Archive
 
         [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
         [DllImport("user32.dll")] public static extern bool EnableWindow(IntPtr h, bool on);
+        [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
         [DllImport("shell32.dll")] static extern void SHChangeNotify(int id, int flags, IntPtr a, IntPtr b);
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);

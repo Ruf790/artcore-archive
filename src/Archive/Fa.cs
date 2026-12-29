@@ -3,6 +3,12 @@ namespace ArtCore.Archive
     /// <summary>Font Awesome glyphs that the program uses.</summary>
     static class Fa
     {
+        public const string TableColumns = "\uf0db";
+        public const string Pen = "\uf304";
+        public const string Fingerprint = "\uf577";
+        public const string Shuffle = "\uf074";
+        public const string FloppyDisk = "\uf0c7";
+        public const string Star = "\uf005";
         public const string Folder = "\uf07b";
         public const string FileAudio = "\uf1c7";
         public const string FileVideo = "\uf1c8";

@@ -44,7 +44,7 @@ namespace ArtCore.Archive.Core
         public int Files => Entries.Count(e => !e.IsDir);
         public long TotalSize => Entries.Where(e => !e.IsDir && e.Size > 0).Sum(e => e.Size);
         /// <summary>The engine can write into it. A split one cannot be changed.</summary>
-        public bool CanChange => !PackedTar && Volumes <= 1 && (Type == "7z" || Type == "zip" || Type == "tar");
+        public bool CanChange => !PackedTar && !File.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && Volumes <= 1 && (Type == "7z" || Type == "zip" || Type == "tar");
 
         public string TypeTitle
         {

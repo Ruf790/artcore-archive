@@ -210,6 +210,7 @@ namespace ArtCore.Archive
     sealed class PasswordWindow : Dialog
     {
         public readonly PassField Field = new PassField();
+        readonly CheckBox _remember = Check(Loc.T("pass.remember"), App.Settings.Remember);
         bool _ok;
 
         PasswordWindow(Window? owner, string name, bool wrong) : base(owner, Loc.T("pass.title"), 430)
@@ -218,6 +219,7 @@ namespace ArtCore.Archive
             if (wrong) Body.Children.Add(Note(Loc.T("pass.wrong"), "error"));
             Field.Margin = new Thickness(0, 10, 0, 0);
             Body.Children.Add(Field);
+            Body.Children.Add(_remember);
             Main("OK", Accept);
             Cancel();
             Body.Children.Add(Buttons);
@@ -226,10 +228,13 @@ namespace ArtCore.Archive
 
         public void Accept() { if (Field.Value.Length == 0) return; _ok = true; Close(); }
 
-        public static string? Ask(Window? owner, string name, bool wrong)
+        public static string? Ask(Window? owner, string name, bool wrong, out bool remember)
         {
             var w = new PasswordWindow(owner, name, wrong);
             w.ShowDialog();
+            remember = w._remember.IsChecked == true;
+            var on = remember;
+            if (w._ok && on != App.Settings.Remember) App.Settings.Change(s => s.Remember = on);
             return w._ok ? w.Field.Value : null;
         }
     }
@@ -264,8 +269,24 @@ namespace ArtCore.Archive
             }
         }
 
-        public ExtractWindow(Window? owner, string archive, int selected) : base(owner, Loc.T("extract.title"), 520)
+        readonly Node _tree;
+        readonly int _selected;
+
+        /// <summary>to: for the engine, show: where the files are then. An archive that brings its own folder gets no second one.</summary>
+        public (string to, string show) Place
         {
+            get
+            {
+                var f = Folder;
+                if (f.Length == 0 || _own.IsChecked != true || _selected > 0 && Selected) return (f, f);
+                return Jobs.Place(_tree, Path.GetDirectoryName(f)!, Path.GetFileName(f), App.Settings.Smart);
+            }
+        }
+
+        public ExtractWindow(Window? owner, string archive, int selected, Node tree) : base(owner, Loc.T("extract.title"), 520)
+        {
+            _tree = tree;
+            _selected = selected;
             _name = Formats.BaseName(archive);
             _folder.Text = Path.GetDirectoryName(archive) ?? "";
             var head = Ui.Label(Path.GetFileName(archive), "muted", 12.5);
@@ -276,7 +297,7 @@ namespace ArtCore.Archive
             full.Margin = new Thickness(130, 5, 0, 0);
             var last = App.Settings.Folders.Where(f => !string.Equals(f, _folder.Text, StringComparison.OrdinalIgnoreCase)).Take(3).ToList();
             _own = Check(Loc.T("extract.own", _name), App.Settings.OwnFolder, on => { App.Settings.Change(s => s.OwnFolder = on); show(); });
-            void show() => full.Text = Folder.Length > 0 ? "→ " + Folder : Loc.T("extract.noFolder");
+            void show() => full.Text = Folder.Length > 0 ? "→ " + Place.show : Loc.T("extract.noFolder");
             _folder.TextChanged += (s, e) => show();
             Body.Children.Add(full);
             foreach (var f in last)
@@ -291,7 +312,10 @@ namespace ArtCore.Archive
                 _sel = new RadioButton { Content = Loc.T("extract.selected", selected), IsChecked = true, GroupName = "what", Margin = new Thickness(0, 0, 22, 0) };
                 var row = new StackPanel { Orientation = Orientation.Horizontal };
                 row.Children.Add(_sel);
-                row.Children.Add(new RadioButton { Content = Loc.T("extract.all"), GroupName = "what" });
+                var every = new RadioButton { Content = Loc.T("extract.all"), GroupName = "what" };
+                _sel.Checked += (s, e) => show();
+                every.Checked += (s, e) => show();
+                row.Children.Add(every);
                 Body.Children.Add(Row(Loc.T("extract.what"), row));
             }
             _over = Combo(new[] { ("ask", Loc.T("over.ask")), ("replace", Loc.T("over.replace")), ("skip", Loc.T("over.skip")), ("rename", Loc.T("over.rename")) }, "ask");
@@ -321,6 +345,10 @@ namespace ArtCore.Archive
         readonly TextBox _own = new TextBox { Visibility = Visibility.Collapsed, Width = 110, Margin = new Thickness(8, 0, 0, 0) };
         string _format = App.Settings.Format;
         public bool Ok;
+        readonly CheckBox _each, _date, _remember;
+        readonly ComboBox _profile;
+        readonly bool _many;
+        List<Profile> _profiles = Profile.Load();
 
         public CreateWindow(Window? owner, IReadOnlyList<string> files) : base(owner, Loc.T("create.title"), 540)
         {
@@ -333,7 +361,23 @@ namespace ArtCore.Archive
             var what = Ui.Label(files.Count == 1 ? Path.GetFileName(first) : Loc.Plural("create.files", files.Count) + ": " + string.Join(", ", files.Take(4).Select(f => Path.GetFileName(Engine.Dir(f)))) + (files.Count > 4 ? "…" : ""), "muted", 12.5);
             what.Margin = new Thickness(0, 4, 0, 4);
             Body.Children.Add(what);
+            _many = files.Count > 1;
+            _profile = Combo(new[] { ("", Loc.T("profile.none")) }, "", v => { var p = _profiles.FirstOrDefault(x => x.Id == v); if (p != null) Take(p); _dropProfile!.IsEnabled = p != null; });
+            var prof = new DockPanel();
+            _dropProfile = Ui.IconButton(Fa.Trash, Loc.T("profile.delete"), DropProfile, 13, 34, 28);
+            _dropProfile.IsEnabled = false;
+            prof.Children.Add(_dropProfile.DockTo(Dock.Right));
+            prof.Children.Add(Ui.IconButton(Fa.FloppyDisk, Loc.T("profile.save"), SaveProfile, 14, 34, 28).DockTo(Dock.Right));
+            prof.Children.Add(_profile);
+            Body.Children.Add(Row(Loc.T("profile"), prof));
             Body.Children.Add(Row(Loc.T("create.nameField"), _name));
+            _date = Check(Loc.T("create.date", Profile.Dated("", DateTime.Today).Trim()), false);
+            _date.Margin = new Thickness(130, 8, 0, 0);
+            Body.Children.Add(_date);
+            _each = Check(Loc.T("create.each"), false, on => _name.IsEnabled = !on);
+            _each.Margin = new Thickness(130, 8, 0, 0);
+            if (!_many) _each.Visibility = Visibility.Collapsed;
+            Body.Children.Add(_each);
             Body.Children.Add(Row(Loc.T("create.folder"), FolderField(_folder)));
             _formats.HorizontalAlignment = HorizontalAlignment.Left;
             Body.Children.Add(Row(Loc.T("create.format"), _formats));
@@ -356,6 +400,8 @@ namespace ArtCore.Archive
             Body.Children.Add(again);
             _hide = Check(Loc.T("create.hide"), App.Settings.HideNames);
             Body.Children.Add(_hide);
+            _remember = Check(Loc.T("pass.remember"), App.Settings.Remember);
+            Body.Children.Add(_remember);
             Body.Children.Add(_hint);
             Body.Children.Add(_error);
             void pass() { bool on = Pass.Value.Length > 0; again.Visibility = on ? Visibility.Visible : Visibility.Collapsed; Refresh(); }
@@ -364,31 +410,105 @@ namespace ArtCore.Archive
             Main(Loc.T("create.do"), Accept);
             Cancel();
             Body.Children.Add(Buttons);
+            FillProfiles("");
             pass();
             Loaded += (s, e) => { _name.Focus(); _name.SelectAll(); };
         }
 
         void Refresh()
         {
-            _formats.Child = Ui.Segments(("7z", _format == "7z", () => { _format = "7z"; Refresh(); }), ("ZIP", _format == "zip", () => { _format = "zip"; Refresh(); }));
+            _formats.Child = Ui.Segments(("7z", _format == "7z", () => { _format = "7z"; Refresh(); }), ("ZIP", _format == "zip", () => { _format = "zip"; Refresh(); }), ("EXE", _format == "exe", () => { _format = "exe"; Refresh(); }));
             bool pass = Pass.Value.Length > 0;
-            _hide.Visibility = pass && _format == "7z" ? Visibility.Visible : Visibility.Collapsed;
-            _hint.Text = pass && _format == "zip" ? Loc.T("create.zipPass") : "";
+            _remember.Visibility = pass ? Visibility.Visible : Visibility.Collapsed;
+            _volume.IsEnabled = _own.IsEnabled = _format != "exe";
+            _hide.Visibility = pass && _format != "zip" ? Visibility.Visible : Visibility.Collapsed;
+            _hint.Text = _format == "exe" ? Loc.T("create.exe") : pass && _format == "zip" ? Loc.T("create.zipPass") : "";
             _hint.Visibility = _hint.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             _levelHint.Text = Loc.T("levelHint." + Chosen(_level));
             _error.Visibility = Visibility.Collapsed;
         }
 
-        public string Archive => Path.Combine(_folder.Text.Trim(), _name.Text.Trim() + "." + _format);
+        Button? _dropProfile;
 
-        public CreateOptions Options => new CreateOptions { Format = _format, Level = int.Parse(Chosen(_level)), Password = Pass.Value, HideNames = _hide.IsChecked == true, Volume = Formats.VolumeBytes(VolumeText) ?? 0 };
+        public string Folder => _folder.Text.Trim();
+        public bool Each => _many && _each.IsChecked == true;
+        public bool RememberPassword => Pass.Value.Length > 0 && _remember.IsChecked == true;
+        /// <summary>The name of the archive without its ending.</summary>
+        public string Name2 => _date.IsChecked == true ? Profile.Dated(_name.Text.Trim(), DateTime.Today) : _name.Text.Trim();
+        /// <summary>With "for each": the date goes to every name.</summary>
+        public Func<string, string> Naming => n => _date.IsChecked == true ? Profile.Dated(n, DateTime.Today) : n;
+
+        void FillProfiles(string on)
+        {
+            _profile.SelectedIndex = 0;
+            while (_profile.Items.Count > 1) _profile.Items.RemoveAt(1);
+            foreach (var p in _profiles) _profile.Items.Add(new ComboBoxItem { Content = p.Name, Tag = p.Id, IsSelected = p.Id == on });
+        }
+
+        static void Pick(ComboBox c, string id) { foreach (ComboBoxItem i in c.Items) if ((string)i.Tag == id) { c.SelectedItem = i; return; } }
+
+        /// <summary>Everything as the profile says.</summary>
+        void Take(Profile p)
+        {
+            _format = p.Format;
+            Pick(_level, p.Level.ToString());
+            Pick(_volume, "");
+            if (p.Volume.Length > 0) { Pick(_volume, p.Volume); if (Chosen(_volume) != p.Volume) { Pick(_volume, "own"); _own.Text = p.Volume; } }
+            var pass = Vault.Unlock(p.Secret);
+            Pass.Value = pass ?? "";
+            Again.Value = pass ?? "";
+            _hide.IsChecked = p.HideNames;
+            _date.IsChecked = p.Date;
+            _each.IsChecked = p.Each;
+            _name.IsEnabled = !Each;
+            Refresh();
+            if (pass == null) { _error.Text = Loc.T("profile.locked", p.Name); _error.Visibility = Visibility.Visible; }
+        }
+
+        void SaveProfile()
+        {
+            var bad = Problem();
+            if (bad != null) { _error.Text = bad; _error.Visibility = Visibility.Visible; return; }
+            var old = _profiles.FirstOrDefault(x => x.Id == Chosen(_profile));
+            var n = InputWindow.Ask(this, Loc.T("profile.save"), Loc.T("profile.text"), old?.Name ?? "", x => x.Length == 0 || x.Length > 40 ? Loc.T("name.bad") : null);
+            if (n == null) return;
+            StoreProfile(n);
+        }
+
+        internal Profile StoreProfile(string n)
+        {
+            // the same name: the same profile with new settings
+            var p = _profiles.FirstOrDefault(x => string.Equals(x.Name, n, StringComparison.CurrentCultureIgnoreCase));
+            if (p == null) _profiles.Add(p = new Profile());
+            p.Name = n; p.Format = _format; p.Level = int.Parse(Chosen(_level)); p.Volume = VolumeText; p.HideNames = _hide.IsChecked == true; p.Each = Each; p.Date = _date.IsChecked == true; p.Secret = Vault.Lock(Pass.Value);
+            KeepProfiles(p.Id);
+            return p;
+        }
+
+        void DropProfile()
+        {
+            var p = _profiles.FirstOrDefault(x => x.Id == Chosen(_profile));
+            if (p == null || Msg.Ask(this, Loc.T("profile.ask", p.Name), Loc.T("delete"), Loc.T("cancel")) != 0) return;
+            _profiles.Remove(p);
+            KeepProfiles("");
+        }
+
+        void KeepProfiles(string on)
+        {
+            try { Profile.Save(_profiles); } catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Msg.Ask(this, ex.Message, "OK"); }
+            FillProfiles(on);
+            // they are in Explorer's menu too
+            if (ShellMenu.MenuOn) { ShellMenu.Menu(true); Native.TypesChanged(); }
+        }
+
+        public CreateOptions Options => new CreateOptions { Format = _format, Level = int.Parse(Chosen(_level)), Password = Pass.Value, HideNames = _hide.IsChecked == true, Volume = _format == "exe" ? 0 : Formats.VolumeBytes(VolumeText) ?? 0 };
 
         string VolumeText => Chosen(_volume) == "own" ? _own.Text.Trim() : Chosen(_volume);
 
         string? Problem()
         {
             var n = _name.Text.Trim();
-            if (n.Length == 0 || n.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return Loc.T("create.badName");
+            if (!Each && (n.Length == 0 || n.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)) return Loc.T("create.badName");
             try { if (!Path.IsPathRooted(_folder.Text.Trim())) return Loc.T("extract.noFolder"); } catch (ArgumentException) { return Loc.T("extract.noFolder"); }
             if (Pass.Value.Length > 0 && Pass.Value != Again.Value) return Loc.T("create.passDiffer");
             if (_format == "zip" && Pass.Value.Any(c => c < 32 || c > 126)) return Loc.T("create.passLatin");
@@ -400,11 +520,11 @@ namespace ArtCore.Archive
         {
             // "photos.zip" typed by hand: the ending says the format
             var e = Path.GetExtension(_name.Text.Trim()).ToLowerInvariant();
-            if (e == ".7z" || e == ".zip") { _format = e.Substring(1); _name.Text = Path.GetFileNameWithoutExtension(_name.Text.Trim()); Refresh(); }
+            if (!Each && (e == ".7z" || e == ".zip" || e == ".exe")) { _format = e.Substring(1); _name.Text = Path.GetFileNameWithoutExtension(_name.Text.Trim()); Refresh(); }
             var p = Problem();
             if (p != null) { _error.Text = p; _error.Visibility = Visibility.Visible; return; }
             Ok = true;
-            App.Settings.Change(s => { s.Format = _format; s.Level = int.Parse(Chosen(_level)); s.Volume = VolumeText; if (Pass.Value.Length > 0 && _format == "7z") s.HideNames = _hide.IsChecked == true; });
+            App.Settings.Change(s => { s.Format = _format; s.Level = int.Parse(Chosen(_level)); s.Volume = VolumeText; if (Pass.Value.Length > 0) s.Remember = _remember.IsChecked == true; if (Pass.Value.Length > 0 && _format != "zip") s.HideNames = _hide.IsChecked == true; });
             Close();
         }
 
@@ -468,10 +588,15 @@ namespace ArtCore.Archive
             Body.Children.Add(types);
             Body.Children.Add(Note(Loc.T("set.typesNote")));
             head("set.extract");
+            Body.Children.Add(Check(Loc.T("set.smart"), s.Smart, on => s.Change(x => x.Smart = on)));
             Body.Children.Add(Check(Loc.T("extract.open"), s.OpenAfter, on => s.Change(x => x.OpenAfter = on)));
             Body.Children.Add(Check(Loc.T("set.webMark"), s.KeepWebMark, on => s.Change(x => x.KeepWebMark = on)));
             Body.Children.Add(Note(Loc.T("set.webMarkNote")));
             head("set.other");
+            var pw = Ui.TextButton(Loc.T("vault") + "…", () => new PasswordsWindow(this).ShowDialog());
+            pw.HorizontalAlignment = HorizontalAlignment.Left;
+            pw.Margin = new Thickness(0, 12, 0, 0);
+            Body.Children.Add(pw);
             Body.Children.Add(Check(Loc.T("set.update"), s.AutoUpdate, on => s.Change(x => x.AutoUpdate = on)));
             Main("OK", Close);
             Body.Children.Add(Buttons);

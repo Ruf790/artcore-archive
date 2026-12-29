@@ -80,7 +80,7 @@ namespace ArtCore.Archive
             Temp.Sweep();
             try
             {
-                if (args.Count > 1 && Ops.Verbs.Contains(args[0]))
+                if (args.Count > 1 && (Ops.Verbs.Contains(args[0]) || args[0].StartsWith(Ops.ProfileVerb, StringComparison.Ordinal)))
                 {
                     var files = Collector.Gather(args[0], args.Skip(1).Select(FullPath).ToList());
                     return files == null ? 0 : Ops.FromExplorer(args[0], files);

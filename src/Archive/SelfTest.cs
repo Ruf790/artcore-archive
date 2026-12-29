@@ -41,7 +41,7 @@ namespace ArtCore.Archive
         public static async void Run(MainWindow w, string? shots)
         {
             W = w; _shots = shots;
-            var dog = new System.Threading.Timer(_ => { File.WriteAllText(LogFile, Log + "FAIL  not finished in time"); Environment.Exit(3); }, null, 240000, -1);
+            var dog = new System.Threading.Timer(_ => { File.WriteAllText(LogFile, Log + "FAIL  not finished in time"); Environment.Exit(3); }, null, 360000, -1);
             Dialog.Auto = d =>
             {
                 if (d is Work) return;
@@ -195,7 +195,27 @@ namespace ArtCore.Archive
             Select("новый файл.txt");
             W.OpenSelected();
             Eq("a look at a file", "новый", W.LastView.Length > 0 ? File.ReadAllText(W.LastView) : "");
-            Check("the copy is read only", W.LastView.Length > 0 && new FileInfo(W.LastView).IsReadOnly);
+            Check("it can be changed", W.LastView.Length > 0 && !new FileInfo(W.LastView).IsReadOnly && W.Edits == 1);
+            File.WriteAllText(W.LastView, "изменён в другой программе");
+            await Idle(1600);
+            await Shot("edited");
+            Check("the changed file goes back", W.UpdateFirst());
+            Engine.List(zip, null, out var changed);
+            using (var back = new MemoryStream()) { Engine.Read(changed, changed.Entries.First(x => x.Path == "scripts/новый файл.txt").Raw, back, null); Eq("with its new text", "изменён в другой программе", Encoding.UTF8.GetString(back.ToArray())); }
+            // a new name, a new folder
+            Script.Enqueue(d => { var i = (InputWindow)d; Check("a name that is there already", i.Enter("getrss.js").Length > 0); i.Enter("другое имя.txt"); return Task.CompletedTask; });
+            Select("новый файл.txt");
+            W.RenameSelected();
+            Script.Enqueue(d => { ((InputWindow)d).Enter("пустая папка"); return Task.CompletedTask; });
+            W.NewFolder();
+            await Idle();
+            Eq("renamed, a new folder", "css|пустая папка|getrss.js|другое имя.txt", Names());
+            Answer(0, "Удалить из архива");
+            Select("пустая папка");
+            W.DeleteSelected();
+            Script.Enqueue(d => { ((InputWindow)d).Enter("новый файл.txt"); return Task.CompletedTask; });
+            Select("другое имя.txt");
+            W.RenameSelected();
             Answer(0, "Удалить из архива 1 файл");
             W.DeleteSelected();
             await Idle();
@@ -264,13 +284,23 @@ namespace ArtCore.Archive
                 await Shot("rar");
                 Select();
                 W.ExtractHere();
-                Eq("RAR volumes are unpacked", @"vols\bigfile.txt|vols\smallfile.txt", Files(Path.Combine(_dir, "vols")));
+                Eq("RAR volumes are unpacked", "bigfile.txt|smallfile.txt", Files(Path.Combine(_dir, "vols")));
                 File.Copy(Path.Combine(samples, "rar5-subdirs.rar"), Path.Combine(_dir, "sub.rar"), true);
                 Check("RAR 5", W.OpenFile(Path.Combine(_dir, "sub.rar")));
                 Answer(1, "В архив RAR5 нельзя добавить");
                 W.AddFiles(new List<string> { more });
             }
             else Note("no RAR samples");
+
+            // ------------------------------------------------------------ 1.1
+            Check("the password was remembered", Vault.All().Contains("па роль\"1"));
+            Check("on the disk it cannot be read", !File.ReadAllText(AppPaths.DataFile("passwords.json")).Contains("роль"));
+            Check("now it opens by itself", W.OpenFile(secret) && W._s!.Password == "па роль\"1");
+            Script.Enqueue(async d => { await Shot("vault", d); d.Close(); });
+            new PasswordsWindow(W).ShowDialog();
+            await Looks();
+            await Smart(src);
+            await Making(top, samples);
 
             // ------------------------------------------------------------ dragging out with the real mouse
             W.OpenFile(zip);
@@ -290,6 +320,104 @@ namespace ArtCore.Archive
             await Shot("english");
             Loc.SetLanguage("ru"); W.Rebuild();
             await Processes(src, more);
+        }
+
+        static async Task Looks()
+        {
+            var d = Path.Combine(_dir, "look");
+            Directory.CreateDirectory(d);
+            using (var b = new System.Drawing.Bitmap(1600, 1000))
+            {
+                using (var g = System.Drawing.Graphics.FromImage(b))
+                using (var f = new System.Drawing.Drawing2D.LinearGradientBrush(new System.Drawing.Point(0, 0), new System.Drawing.Point(1600, 1000), System.Drawing.Color.FromArgb(217, 37, 47), System.Drawing.Color.FromArgb(60, 40, 160)))
+                { g.FillRectangle(f, 0, 0, 1600, 1000); for (int i = 0; i < 9; i++) g.DrawEllipse(new System.Drawing.Pen(System.Drawing.Color.White, 6), 300 + i * 55, 100 + i * 45, 1000 - i * 110, 800 - i * 90); }
+                b.Save(Path.Combine(d, "обложка.png"), System.Drawing.Imaging.ImageFormat.Png);
+            }
+            File.WriteAllText(Path.Combine(d, "index.php"), "<?php\n\ndefine('IN_TRACKER', true);\nrequire_once 'global.php';\n\n// последние раздачи\n$rows = $db->sql_query_prepared('SELECT id, name FROM torrents ORDER BY id DESC LIMIT 20');\n");
+            var line = "▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄\r\n█░░░▒▒▒▓▓▓  ArtCore  ▓▓▓▒▒▒░░░█\r\n▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀\r\n";
+            File.WriteAllBytes(Path.Combine(d, "release.nfo"), Encoding.GetEncoding(437).GetBytes(line + line));
+            File.WriteAllBytes(Path.Combine(d, "broken.png"), new byte[500]);
+            var arc = Path.Combine(_dir, "Просмотр.zip");
+            Ops.Pack(W, arc, Directory.GetFiles(d).ToList(), new CreateOptions { Format = "zip" });
+            W.OpenFile(arc);
+            foreach (var x in new[] { ("обложка.png", "image"), ("index.php", "text"), ("release.nfo", "text"), ("broken.png", "none") })
+            {
+                Select(x.Item1);
+                await Idle(1500);
+                Eq("a look at " + x.Item1, x.Item2, W.LookKind);
+                if (x.Item2 != "none") await Shot("look-" + x.Item1.Split('.')[1]);
+            }
+            Script.Enqueue(async w =>
+            {
+                var h = (HashWindow)w;
+                var sum = Checksums.OfFile(Path.Combine(d, "index.php"));
+                Check("the sum of the file in the archive is the one on the disk", h.Try("SHA256: " + sum.Sha256.ToUpperInvariant()).Contains("index.php"));
+                await Shot("hash", w);
+                Eq("another sum", Loc.T("hash.differ"), h.Try("0123"));
+                w.Close();
+            });
+            Select("index.php", "release.nfo");
+            W.Hash();
+        }
+
+        static Task Smart(string src)
+        {
+            var arc = Path.Combine(_dir, "Игра-v1.zip");
+            Ops.Pack(W, arc, new List<string> { Path.Combine(src, "covers") }, new CreateOptions { Format = "zip" });
+            W.OpenFile(arc);
+            Select();
+            W.ExtractHere();
+            Check("no extra folder around one folder", File.Exists(Path.Combine(_dir, "covers", "front.png")) && !Directory.Exists(Path.Combine(_dir, "Игра-v1")));
+            return Task.CompletedTask;
+        }
+
+        static async Task Making(List<string> top, string samples)
+        {
+            await Idle();
+            var to = Path.Combine(_dir, "new");
+            Directory.CreateDirectory(to);
+            Profile? p = null;
+            Script.Enqueue(async d =>
+            {
+                var c = (CreateWindow)d;
+                c.Fill(to, "Бэкап", "7z", "пароль", "пароль");
+                p = c.StoreProfile("Бэкап трекера");
+                await Shot("create-profile", d);
+                c.Fill(to, "Сам", "exe", "", "");
+                await Shot("create-exe", d);
+                c.Accept();
+            });
+            W.NewArchive(top);
+            var exe = Path.Combine(to, "Сам.exe");
+            Check("an exe", File.Exists(exe) && W._s!.Path == exe);
+            // the program that came out unpacks itself
+            using (var x = Process.Start(new ProcessStartInfo(exe, "-y -o\"" + Path.Combine(to, "сам") + "\"") { UseShellExecute = false })!) Check("it ends", x.WaitForExit(30000));
+            Eq("it has unpacked itself", 12, Directory.Exists(Path.Combine(to, "сам")) ? Directory.GetFiles(Path.Combine(to, "сам"), "*", SearchOption.AllDirectories).Length : 0);
+
+            // a profile with a password, each file by itself
+            Check("the password of the profile is locked", p!.Secret.Length > 0 && !p.Secret.Contains("пароль"));
+            var files = new List<string>();
+            foreach (var n in new[] { "a.txt", "a.jpg", "b.txt" }) { var f = Path.Combine(to, "по одному", n); Directory.CreateDirectory(Path.GetDirectoryName(f)!); File.WriteAllText(f, n); files.Add(f); }
+            p.Each = true; p.Date = true;
+            Check("by the profile", Ops.WithProfile(W, p, files));
+            var day = Profile.Dated("", DateTime.Today);
+            Eq("one archive for each", "a.jpg|a.jpg" + day + ".7z|a.txt|a.txt" + day + ".7z|b.txt|b" + day + ".7z", string.Join("|", Files(Path.Combine(to, "по одному")).Split('|').OrderBy(x => x.Replace(day, "~"), StringComparer.Ordinal).ToArray()).Replace("b" + day + ".7z|b.txt", "b.txt|b" + day + ".7z"));
+            Engine.List(Path.Combine(to, "по одному", "b" + day + ".7z"), "пароль", out var l);
+            Check("with the password", l.HeadersEncrypted && l.Files == 1);
+            p.Secret = "AAAA";
+            Answer(0, "не читается");
+            Check("a profile whose password is lost packs nothing", !Ops.WithProfile(W, p, new List<string> { files[2] }));
+
+            // RAR to 7z
+            if (!Directory.Exists(samples)) return;
+            var rar = Path.Combine(to, "из рара.rar");
+            File.Copy(Path.Combine(samples, "rar5-subdirs.rar"), rar);
+            Script.Enqueue(async d => { await Shot("convert", d); ((ConvertWindow)d).Fill("7z"); });
+            var made = Ops.Convert(W, new List<string> { rar });
+            Eq("RAR became 7z", Path.Combine(to, "из рара.7z"), made.FirstOrDefault());
+            Check("the RAR is still there", File.Exists(rar));
+            Engine.List(made[0], null, out l);
+            Eq("with all files", 4, l.Files);
         }
 
         /// <summary>From the list into another window: the files have to be on the disk when they are dropped.</summary>
@@ -374,6 +502,9 @@ namespace ArtCore.Archive
                 }
             }
 
+            Profile.Save(new[] { new Profile { Id = "test1", Name = "Мой профиль", Format = "zip" } });
+            Environment.SetEnvironmentVariable("ARTCORE_ARCHIVE_DATA", Path.Combine(_dir, "data"));
+            File.Copy(AppPaths.DataFile("profiles.json"), Path.Combine(_dir, "data", "profiles.json"), true);
             ShellMenu.Menu(true); ShellMenu.Types(true);
             Check("the menu is on", ShellMenu.MenuOn && ShellMenu.TypesOn);
             Native.TypesChanged();
@@ -384,17 +515,18 @@ namespace ArtCore.Archive
             string[] at(params string[] n) => n.Select(x => Path.Combine(e, x)).ToArray();
             async Task<bool> comes(string f) { for (int i = 0; i < 100; i++) { if (File.Exists(f)) return true; await Idle(100); } return false; }
             var items = ExplorerProbe.Menu(h, at("1.txt", "2.txt", "3.txt"), "Сжать в ZIP", out var top);
-            Eq("Explorer's menu for files", "Добавить в архив…|Сжать в ZIP|Сжать в 7z", string.Join("|", items));
+            Eq("Explorer's menu for files", "Добавить в архив…|Сжать в ZIP|Сжать в 7z|★ Мой профиль|Контрольные суммы", string.Join("|", items));
             if (items.Count == 0) Note(top);
             Check("a click on Compress to ZIP", await comes(Path.Combine(e, "menu.zip")));
             Engine.List(Path.Combine(e, "menu.zip"), null, out l);
             Eq("all three are in one archive", 3, l.Files);
             foreach (var n in new[] { "1.txt", "2.txt", "3.txt" }) File.Delete(Path.Combine(e, n));
             items = ExplorerProbe.Menu(h, at("menu.zip"), "Извлечь сюда", out top);
-            Eq("Explorer's menu for an archive, only once", "Извлечь сюда|Извлечь в свою папку|Открыть|Проверить архив|Добавить в архив…", string.Join("|", items));
+            Eq("Explorer's menu for an archive, only once", "Извлечь сюда|Извлечь в свою папку|Открыть|Проверить архив|Преобразовать…|Добавить в архив…|Контрольные суммы", string.Join("|", items));
             if (items.Count == 0) Note(top);
             Check("a click on Extract here", await comes(Path.Combine(e, "3.txt")));
-            Eq("Explorer's menu for a folder", "Добавить в архив…|Сжать в ZIP|Сжать в 7z", string.Join("|", ExplorerProbe.Menu(h, new[] { e }, null, out _)));
+            Eq("Explorer's menu for a folder", "Добавить в архив…|Сжать в ZIP|Сжать в 7z|★ Мой профиль", string.Join("|", ExplorerProbe.Menu(h, new[] { e }, "★ Мой профиль", out _)));
+            Check("a click on a profile", await comes(e + ".zip"));
             Check("icons for all types", Formats.Extensions.All(x => File.Exists(Path.Combine(AppPaths.AppDir, "icons", x + ".ico"))));
             ShellMenu.Menu(false); ShellMenu.Types(false);
             Check("the icons are off too", Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes\ArtCoreArchive.rar") == null);

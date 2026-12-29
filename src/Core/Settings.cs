@@ -18,10 +18,17 @@ namespace ArtCore.Archive.Core
         public bool OpenAfter = true;
         /// <summary>The unpack window proposes a folder with the name of the archive.</summary>
         public bool OwnFolder = true;
+        /// <summary>An archive that has one folder in it gets no second one around it.</summary>
+        public bool Smart = true;
         /// <summary>Files from an archive that came from the internet keep that mark: Windows warns before it runs them.</summary>
         public bool KeepWebMark = true;
         public bool SidePanel = true;
         public int SideWidth = 230;
+        /// <summary>The look at the chosen file on the right.</summary>
+        public bool Preview = true;
+        public int PreviewWidth = 300;
+        /// <summary>"Remember the password" was on the last time.</summary>
+        public bool Remember = true;
 
         public string Format = "7z";
         public int Level = 5;
@@ -59,7 +66,8 @@ namespace ArtCore.Archive.Core
                 else if (f.FieldType == typeof(List<string>)) f.SetValue(s, o.Strings(f.Name));
             }
             s.SideWidth = Math.Min(700, Math.Max(150, s.SideWidth));
-            if (s.Format != "zip") s.Format = "7z";
+            s.PreviewWidth = Math.Min(900, Math.Max(200, s.PreviewWidth));
+            if (s.Format != "zip" && s.Format != "exe") s.Format = "7z";
             if (!Formats.Levels.Contains(s.Level)) s.Level = 5;
             if (Formats.VolumeBytes(s.Volume) == null) s.Volume = "";
             return s;

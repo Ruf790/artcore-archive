@@ -51,8 +51,8 @@ jobs:
         run: |
           Invoke-WebRequest "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.exe" -OutFile 7z-setup.exe
           if ((Get-FileHash 7z-setup.exe).Hash -ne "9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec") { Write-Error "another file than expected"; exit 1 }
-          & "third_party\7zip\7z.exe" x -y -o7z-official 7z-setup.exe 7z.exe 7z.dll | Out-Null
-          foreach ($f in "7z.exe", "7z.dll") { if ((Get-FileHash "7z-official\$f").Hash -ne (Get-FileHash "third_party\7zip\$f").Hash) { Write-Error "$f differs"; exit 1 } }
+          & "third_party\7zip\7z.exe" x -y -o7z-official 7z-setup.exe 7z.exe 7z.dll 7z.sfx | Out-Null
+          foreach ($f in "7z.exe", "7z.dll", "7z.sfx") { if ((Get-FileHash "7z-official\$f").Hash -ne (Get-FileHash "third_party\7zip\$f").Hash) { Write-Error "$f differs"; exit 1 } }
 
       - name: Core tests on Windows
         run: dotnet run -c Release --project tests/Core.Tests
