@@ -107,19 +107,7 @@ namespace ArtCore.Archive
             l.SelectedItems.Clear();
             foreach (var r in W.Rows) if (names.Contains(r.Name)) l.SelectedItems.Add(r);
         }
-        static ListView List() => (ListView)((Grid)Find<GridSplitter>(W)!.Parent).Children.OfType<ListView>().First();
-
-        static T? Find<T>(DependencyObject d) where T : DependencyObject
-        {
-            for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(d); i++)
-            {
-                var c = System.Windows.Media.VisualTreeHelper.GetChild(d, i);
-                if (c is T t) return t;
-                var x = Find<T>(c);
-                if (x != null) return x;
-            }
-            return null;
-        }
+        static ListView List() => W._list;
 
         static async Task All()
         {
@@ -217,7 +205,7 @@ namespace ArtCore.Archive
             Answer(0, "«setup.exe» это программа");
             W.OpenSelected();
             Eq("a program does not start without a yes", "", W.LastView);
-            var find = Find<TextBox>(W)!;
+            var find = W._find;
             find.Text = "ст";
             await Idle(400);
             find.Text = "css";
@@ -230,6 +218,28 @@ namespace ArtCore.Archive
             Check("test", Ops.Test(W, W._s!));
 
             // ------------------------------------------------------------ a password and hidden names
+            // a job that takes its time: the real window with the real numbers
+            Write(Path.Combine(_dir, "big.bin"), 150000000, 13, true);
+            double seen = 0;
+            Window? running = null;
+            var look = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+            look.Tick += async (s, e) =>
+            {
+                running = Application.Current.Windows.OfType<Work>().FirstOrDefault(x => x.IsVisible);
+                if (running == null) return;
+                look.Stop();
+                await Idle(1500);
+                seen = ((Work)running).Percent;
+                await Shot("working", running);
+                running.Close();        // = Cancel
+            };
+            look.Start();
+            var stopped = Ops.Pack(W, Path.Combine(_dir, "big.7z"), new List<string> { Path.Combine(_dir, "big.bin") }, new CreateOptions { Level = 9 });
+            look.Stop();
+            Check("a stopped job leaves nothing", stopped == null && !File.Exists(Path.Combine(_dir, "big.7z")) && Directory.GetDirectories(_dir, "~aa*").Length == 0);
+            Check("it had percents to show", seen > 0, seen);
+            File.Delete(Path.Combine(_dir, "big.bin"));
+
             var secret = Path.Combine(_dir, "secret.7z");
             Eq("a locked 7z", secret, Ops.Pack(W, secret, top, new CreateOptions { Password = "па роль\"1", HideNames = true }));
             Script.Enqueue(d => { var p = (PasswordWindow)d; p.Field.Value = "нет"; p.Accept(); return Task.CompletedTask; });
@@ -268,10 +278,8 @@ namespace ArtCore.Archive
 
             // ------------------------------------------------------------ the progress window, English
             var work = Work.Sample(W);
-            work.Show();
-            await Idle(400);
-            await Shot("progress", work);
-            work.Close();
+            _ = W.Dispatcher.BeginInvoke(new Action(async () => { await Idle(500); await Shot("progress", work); work.Close(); }));
+            work.ShowDialog();
             Loc.SetLanguage("en"); W.Rebuild();
             Select("clip_4k.mp4");
             await Shot("english");

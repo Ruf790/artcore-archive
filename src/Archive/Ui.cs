@@ -131,6 +131,14 @@ namespace ArtCore.Archive
             return b;
         }
 
+        /// <summary>The sign of the button that makes a window large.</summary>
+        public static Border Box()
+        {
+            var b = new Border { Width = 10, Height = 10, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(1), SnapsToDevicePixels = true };
+            b.SetResourceReference(Border.BorderBrushProperty, "c.muted");
+            return b;
+        }
+
         public static Style Find(string key) => (Style)Application.Current.FindResource(key);
 
         /// <summary>Icons of the kinds of files: the same colours in both themes.</summary>
@@ -258,7 +266,7 @@ namespace ArtCore.Archive
     <Setter Property='VerticalContentAlignment' Value='Center'/>
     <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='TextBox'>
       <Border x:Name='b' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' CornerRadius='5'>
-        <ScrollViewer x:Name='PART_ContentHost' Margin='{TemplateBinding Padding}' VerticalAlignment='{TemplateBinding VerticalContentAlignment}'/></Border>
+        <ScrollViewer x:Name='PART_ContentHost' VerticalAlignment='{TemplateBinding VerticalContentAlignment}'/></Border>
       <ControlTemplate.Triggers><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='b' Property='BorderBrush' Value='{DynamicResource c.accent}'/></Trigger></ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
@@ -424,11 +432,12 @@ namespace ArtCore.Archive
     <Setter Property='ScrollViewer.HorizontalScrollBarVisibility' Value='Disabled'/>
   </Style>
   <Style x:Key='Rows' TargetType='ListViewItem'>
+    <Setter Property='HorizontalContentAlignment' Value='Stretch'/>
     <Setter Property='Foreground' Value='{DynamicResource c.text}'/>
     <Setter Property='FocusVisualStyle' Value='{x:Null}'/>
     <Setter Property='Height' Value='31'/>
     <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ListViewItem'>
-      <Border x:Name='b' Background='Transparent' BorderBrush='Transparent' BorderThickness='1' Padding='7,0,0,0'><GridViewRowPresenter VerticalAlignment='Center'/></Border>
+      <Border x:Name='b' Background='Transparent' BorderBrush='Transparent' BorderThickness='0,1' Padding='2,0,0,0'><GridViewRowPresenter VerticalAlignment='Center'/></Border>
       <ControlTemplate.Triggers>
         <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='{DynamicResource c.hover}'/></Trigger>
         <Trigger Property='IsSelected' Value='True'><Setter TargetName='b' Property='Background' Value='{DynamicResource c.selected}'/></Trigger>
@@ -452,7 +461,7 @@ namespace ArtCore.Archive
     <TextBlock TextTrimming='CharacterEllipsis' VerticalAlignment='Center' ToolTip='{Binding Name}'><Run Text='{Binding Name, Mode=OneWay}'/><Run Text='{Binding Where, Mode=OneWay}' Foreground='{DynamicResource c.muted}'/></TextBlock></DockPanel></DataTemplate>
   <DataTemplate x:Key='cell.size'><TextBlock Text='{Binding SizeText}' TextAlignment='Right'/></DataTemplate>
   <DataTemplate x:Key='cell.packed'><TextBlock Text='{Binding PackedText}' TextAlignment='Right'/></DataTemplate>
-  <DataTemplate x:Key='cell.ratio'><StackPanel Orientation='Horizontal' Visibility='{Binding RatioShown}' Margin='6,0,0,0'>
+  <DataTemplate x:Key='cell.ratio'><StackPanel Orientation='Horizontal' Visibility='{Binding RatioShown}'>
     <Border Width='58' Height='5' CornerRadius='2.5' Background='{DynamicResource c.track}' VerticalAlignment='Center'><Border Width='{Binding RatioWidth}' HorizontalAlignment='Left' CornerRadius='2.5' Background='{DynamicResource c.accent}'/></Border>
     <TextBlock Text='{Binding RatioText}' Foreground='{DynamicResource c.muted}' FontSize='11.5' Margin='8,0,0,0' VerticalAlignment='Center'/></StackPanel></DataTemplate>
   <DataTemplate x:Key='cell.date'><TextBlock Text='{Binding DateText}' TextTrimming='CharacterEllipsis'/></DataTemplate>

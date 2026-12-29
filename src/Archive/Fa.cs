@@ -15,7 +15,6 @@ namespace ArtCore.Archive
         public const string FileZipper = "\uf1c6";
         public const string File = "\uf016";
         public const string Xmark = "\uf00d";
-        public const string Square = "\uf096";
         public const string Minus = "\uf068";
         public const string BoxOpen = "\uf49e";
         public const string FolderTree = "\uf802";

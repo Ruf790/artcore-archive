@@ -52,6 +52,8 @@ namespace ArtCore.Archive
             Closed += (s, e) => { _tick.Stop(); _bar2.ProgressState = TaskbarItemProgressState.None; };
         }
 
+        internal double Percent => _meter.Percent;
+
         void Pause()
         {
             bool on = !_c.Paused;

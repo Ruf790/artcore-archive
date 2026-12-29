@@ -71,7 +71,7 @@ namespace ArtCore.Archive
         {
             var b = SystemParameters.WindowResizeBorderThickness;
             _root.Margin = WindowState == WindowState.Maximized ? new Thickness(b.Left + 4, b.Top + 4, b.Right + 4, b.Bottom + 4) : new Thickness(0);
-            if (_max != null) _max.Content = Ui.Icon(WindowState == WindowState.Maximized ? Fa.WindowRestore : Fa.Square, "muted", 11);
+            if (_max != null) _max.Content = WindowState == WindowState.Maximized ? Ui.Icon(Fa.WindowRestore, "muted", 11) : (UIElement)Ui.Box();
         }
 
         void Remember()
@@ -90,11 +90,11 @@ namespace ArtCore.Archive
         TextBlock _name = null!, _state = null!, _total = null!, _format = null!, _lock = null!, _lockIcon = null!;
         Button? _max;
         StackPanel _tools = null!, _path = null!, _recent = null!;
-        TextBox _find = null!;
+        internal TextBox _find = null!;
         ContentControl _center = null!;
         Border _side = null!;
         TreeView _tree = null!;
-        ListView _list = null!;
+        internal ListView _list = null!;
         Grid _body = null!;
         Border _pathBar = null!, _message = null!;
         bool _syncTree;
@@ -115,7 +115,7 @@ namespace ArtCore.Archive
             var bar = new DockPanel { Height = 46 }.Bg("chrome");
             var close = new Button { Content = Ui.Icon(Fa.Xmark, "muted", 14), Width = 46, Height = 46, Focusable = false, Style = Ui.Find("CaptionClose"), ToolTip = Loc.T("win.close") }.InChrome();
             close.Click += (s, e) => Close();
-            _max = new Button { Content = Ui.Icon(Fa.Square, "muted", 11), Width = 46, Height = 46, Focusable = false, Style = Ui.Find("Caption"), ToolTip = Loc.T("win.max") }.InChrome();
+            _max = new Button { Content = Ui.Box(), Width = 46, Height = 46, Focusable = false, Style = Ui.Find("Caption"), ToolTip = Loc.T("win.max") }.InChrome();
             _max.Click += (s, e) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
             var min = new Button { Content = Ui.Icon(Fa.Minus, "muted", 12), Width = 46, Height = 46, Focusable = false, Style = Ui.Find("Caption"), ToolTip = Loc.T("win.min") }.InChrome();
             min.Click += (s, e) => WindowState = WindowState.Minimized;
