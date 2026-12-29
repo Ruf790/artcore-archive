@@ -8,11 +8,11 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 out = root + "/assets/files"
 exts = re.findall(r'"(\w+)"', re.search(r"Extensions =\s*\{(.*?)\}", open(root + "/src/Core/Formats.cs", encoding="utf-8").read(), re.S)[1])
 yellow, purple, blue, green, grey, red = ("#f5b332", "#d98a0b"), ("#9b6bf2", "#6d3fd1"), ("#3d9bf5", "#1767c9"), ("#2fbf84", "#128a59"), ("#7d8ca3", "#53617a"), ("#f0716a", "#c93a33")
-colors = {"zip": yellow, "rar": purple, "7z": blue, "iso": grey, "img": grey, "wim": grey, "cab": grey, "rpm": red, "deb": red, "arj": red, "lzh": red, "lha": red, "001": blue}
+colors = {"zip": yellow, "rar": purple, "7z": blue, "iso": grey, "img": grey, "wim": grey, "cab": grey, "rpm": red, "deb": red, "arj": red, "lzh": red, "lha": red, "001": blue, "archive": ("#e8434d", "#b81a24")}
 
 def svg(ext, px):
     a, b = colors.get(ext, green)
-    small, t = px <= 24, ext.upper()
+    small, t = px <= 24, "AA" if ext == "archive" else ext.upper()
     s = f'<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{a}"/><stop offset="1" stop-color="{b}"/></linearGradient></defs>'
     w = 10 if small else 7
     s += f'<path d="M60 12H160L212 64V228a16 16 0 0 1-16 16H60a16 16 0 0 1-16-16V28A16 16 0 0 1 60 12Z" fill="#fff" stroke="#b9c2cf" stroke-width="{w}"/>'
@@ -27,7 +27,7 @@ os.makedirs(out, exist_ok=True)
 sizes = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]
 with sync_playwright() as p:
     page = p.chromium.launch().new_page()
-    for e in exts:
+    for e in exts + ["archive"]:
         im = []
         for px in sizes:
             page.set_viewport_size({"width": px, "height": px})

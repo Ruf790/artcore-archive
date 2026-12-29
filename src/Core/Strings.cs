@@ -15,6 +15,7 @@ namespace ArtCore.Archive.Core
             Add("win.min", "Свернуть", "Minimize");
             Add("win.max", "Развернуть", "Maximize");
             Add("win.close", "Закрыть", "Close");
+            Add("type.archive", "Архив", "Archive");
             Add("type.app", "Открывает, распаковывает и создаёт архивы", "Opens, unpacks and creates archives");
             Add("verb.here", "Извлечь сюда", "Extract here");
             Add("verb.folder", "Извлечь в свою папку", "Extract to its own folder");

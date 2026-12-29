@@ -396,20 +396,20 @@ namespace ArtCore.Archive
             Check("a click on Extract here", await comes(Path.Combine(e, "3.txt")));
             Eq("Explorer's menu for a folder", "Добавить в архив…|Сжать в ZIP|Сжать в 7z", string.Join("|", ExplorerProbe.Menu(h, new[] { e }, null, out _)));
             // the program is chosen for these types (without a choice in the settings of Windows the type of the user's registry counts)
-            foreach (var x in new[] { "rar", "7z" }) using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Classes\." + x)) k.SetValue("", "ArtCoreArchive.File");
+            foreach (var x in new[] { "rar", "7z" }) using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Classes\." + x)) k.SetValue("", "ArtCoreArchive." + x);
             Native.TypesChanged();
             await Idle(500);
             foreach (var x in new[] { "rar", "7z" })
             {
                 var f = Path.Combine(e, "вид." + x);
                 File.WriteAllText(f, "x");
-                Eq("the icon and the name of ." + x + " in Explorer", x + ".ico|Архив " + x.ToUpperInvariant(), ExplorerProbe.Look(f));
+                Eq("the icon and the name of ." + x + " in Explorer", "Архив " + x.ToUpperInvariant() + "|" + x + ".ico", ExplorerProbe.Look(f) + "|" + Path.GetFileName(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Classes\ArtCoreArchive." + x + @"\DefaultIcon", "", "") as string ?? ""));
                 if (_shots != null) ExplorerProbe.Picture(f)?.Save(Path.Combine(_shots, "icon-" + x + ".png"));
                 Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes\." + x, true)?.DeleteValue("", false);
             }
             Check("icons for all types", Formats.Extensions.All(x => File.Exists(Path.Combine(AppPaths.AppDir, "icons", x + ".ico"))));
             ShellMenu.Menu(false); ShellMenu.Types(false);
-            Check("the icons are off too", Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes\SystemFileAssociations\.rar\DefaultIcon") == null);
+            Check("the icons are off too", Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes\ArtCoreArchive.rar") == null);
             Check("the menu is off", !ShellMenu.MenuOn && !ShellMenu.TypesOn);
             Check("nothing of it stays", Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes\*\shell\ArtCoreArchive") == null && Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\ArtCore\ArtCoreArchive") == null);
         }

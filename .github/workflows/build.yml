@@ -125,14 +125,16 @@ jobs:
           if (-not $p) { Get-Content "$env:TEMP\artcore_archive_crash.txt" -ErrorAction SilentlyContinue; Write-Error "the installed program did not start"; exit 1 }
           if (-not (Test-Path -LiteralPath "HKCU:\Software\Classes\*\shell\ArtCoreArchive\shell\6add\command")) { Write-Error "no Explorer menu"; exit 1 }
           if (-not (Test-Path -LiteralPath "HKCU:\Software\Classes\SystemFileAssociations\.rar\shell\ArtCoreArchive\shell\1here\command")) { Write-Error "no menu for RAR"; exit 1 }
-          if ((Get-ItemProperty -LiteralPath "HKCU:\Software\ArtCore\ArtCoreArchive\Capabilities\FileAssociations").".rar" -ne "ArtCoreArchive.File") { Write-Error "not in Default apps"; exit 1 }
+          if ((Get-ItemProperty -LiteralPath "HKCU:\Software\ArtCore\ArtCoreArchive\Capabilities\FileAssociations").".rar" -ne "ArtCoreArchive.rar") { Write-Error "not in Default apps"; exit 1 }
+          $icon = (Get-ItemProperty -LiteralPath "HKCU:\Software\Classes\ArtCoreArchive.rar\DefaultIcon")."(default)"
+          if (-not $icon -or -not (Test-Path -LiteralPath $icon)) { Write-Error "no icon for RAR: $icon"; exit 1 }
           $p | ForEach-Object { $_.CloseMainWindow() | Out-Null }
           Start-Sleep 3
           if (Get-Process ArtCoreArchive -ErrorAction SilentlyContinue) { Write-Error "the program did not close"; exit 1 }
           Start-Process "$env:TEMP\aa\unins000.exe" -ArgumentList "/VERYSILENT" -Wait
           Start-Sleep 3
           if (Test-Path -LiteralPath "HKCU:\Software\Classes\*\shell\ArtCoreArchive") { Write-Error "the Explorer menu is left"; exit 1 }
-          if (Test-Path -LiteralPath "HKCU:\Software\Classes\ArtCoreArchive.File") { Write-Error "the file type is left"; exit 1 }
+          if (Test-Path -LiteralPath "HKCU:\Software\Classes\ArtCoreArchive.rar") { Write-Error "the file type is left"; exit 1 }
           if ($null -ne (Get-ItemProperty -LiteralPath "HKCU:\Software\RegisteredApplications" -Name "ArtCore Archive" -ErrorAction SilentlyContinue)) { Write-Error "still in Default apps"; exit 1 }
 
       - name: Portable zip

@@ -48,15 +48,12 @@ namespace ArtCore.Archive
         struct SHFILEINFO { public IntPtr icon; public int index; public uint attr; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string name; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)] public string type; }
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SHGetFileInfo(string path, uint attr, ref SHFILEINFO i, int size, uint flags);
 
-        /// <summary>The icon file and the name of the type that Explorer shows for this file.</summary>
+        /// <summary>The name of the type that Explorer shows for this file.</summary>
         public static string Look(string file)
         {
             var i = new SHFILEINFO();
-            SHGetFileInfo(file, 0, ref i, Marshal.SizeOf(i), 0x1000 /* where the icon is */);
-            var icon = i.name;
-            i = new SHFILEINFO();
             SHGetFileInfo(file, 0, ref i, Marshal.SizeOf(i), 0x400 /* type */);
-            return System.IO.Path.GetFileName(icon ?? "") + "|" + i.type;
+            return i.type;
         }
 
         /// <summary>A picture of the icon as Explorer draws it.</summary>
