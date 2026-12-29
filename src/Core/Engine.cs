@@ -148,14 +148,16 @@ namespace ArtCore.Archive.Core
             var b = new char[8192];
             var s = new StringBuilder();
             int n;
+            bool ended = false;     // the line went out at "\r": a "\n" after it belongs to it. On Windows the percents are separated by "\r" alone
             try
             {
                 while ((n = r.Read(b, 0, b.Length)) > 0)
                     for (int i = 0; i < n; i++)
                     {
                         char c = b[i];
-                        if (c == '\n' || c == '\b') { if (s.Length > 0 || c == '\n') piece(s.ToString()); s.Clear(); }
-                        else if (c != '\r') s.Append(c);
+                        if (c == '\n') { if (!ended || s.Length > 0) piece(s.ToString()); s.Clear(); ended = false; }
+                        else if (c == '\r' || c == '\b') { if (s.Length > 0) { piece(s.ToString()); s.Clear(); ended = c == '\r'; } }
+                        else { s.Append(c); ended = false; }
                     }
             }
             catch (Exception ex) when (ex is IOException || ex is ObjectDisposedException) { }
