@@ -8,6 +8,10 @@
 
 ![Тёмная тема](docs/dark.png)
 
+![Новый архив](docs/create.png)
+
+![Ход работы](docs/progress.png)
+
 ## Возможности
 
 - **Открывает** RAR (и RAR 5), 7z, ZIP, TAR, GZ, BZ2, XZ, ZST, ISO, CAB, WIM, ARJ, LZH, RPM, DEB и другие. `backup.tar.gz` открывается сразу как одна папка.

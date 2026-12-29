@@ -158,7 +158,13 @@ namespace ArtCore.Archive.Core
             foreach (var e in l.Entries)
             {
                 if (e.IsDir || !e.Path.StartsWith(start, StringComparison.Ordinal)) continue;
-                if (paths != null && !paths.Contains(e.Path) && !paths.Any(p => e.Path.StartsWith(p + "/", StringComparison.Ordinal))) continue;
+                if (paths != null)
+                {
+                    // the file itself or one of the folders above it was chosen
+                    var p = e.Path;
+                    while (p.Length > 0 && !paths.Contains(p)) p = p.LastIndexOf('/') is int i && i > 0 ? p.Substring(0, i) : "";
+                    if (p.Length == 0) continue;
+                }
                 try { if (File.Exists(Path.Combine(folder, e.Path.Substring(start.Length).Replace('/', Path.DirectorySeparatorChar)))) n++; }
                 catch (ArgumentException) { }       // a name that Windows does not know
             }
