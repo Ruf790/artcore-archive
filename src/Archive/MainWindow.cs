@@ -34,7 +34,7 @@ namespace ArtCore.Archive
             Title = AppInfo.Name;
             SetResourceReference(BackgroundProperty, "c.window");
             WindowChrome.SetWindowChrome(this, new WindowChrome { CaptionHeight = 44, ResizeBorderThickness = new Thickness(6), GlassFrameThickness = new Thickness(0, 0, 0, 1), UseAeroCaptionButtons = false, CornerRadius = new CornerRadius(0) });
-            MinWidth = 760; MinHeight = 420;
+            MinWidth = 880; MinHeight = 420;
             Width = Math.Max(MinWidth, S.W); Height = Math.Max(MinHeight, S.H);
             var area = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
             if (S.X != int.MinValue && area.Contains(new Point(S.X + 80, S.Y + 20))) { Left = S.X; Top = S.Y; WindowStartupLocation = WindowStartupLocation.Manual; }
@@ -54,7 +54,7 @@ namespace ArtCore.Archive
             SourceInitialized += (s, e) => { Native.Frame(Hwnd, Ui.Theme.Dark); Edges(); };
             StateChanged += (s, e) => Edges();
             SizeChanged += (s, e) => Narrow();
-            Closing += (s, e) => Remember();
+            Closing += (s, e) => { Settle(); LookStop(); Remember(); };
             PreviewKeyDown += Keys;
             SystemEventsTheme();
             Build();
@@ -83,6 +83,7 @@ namespace ArtCore.Archive
                 if (!r.IsEmpty) { s.X = (int)r.X; s.Y = (int)r.Y; s.W = (int)r.Width; s.H = (int)r.Height; }
                 s.Maximized = WindowState == WindowState.Maximized;
                 if (_side != null && _side.ActualWidth > 0) s.SideWidth = (int)_side.ActualWidth;
+                if (S.Preview && _look != null && _look.ActualWidth > 0) s.PreviewWidth = (int)_look.ActualWidth;
             });
         }
 
@@ -107,7 +108,7 @@ namespace ArtCore.Archive
         }.Bg("accent");
 
         /// <summary>Everything again: another language.</summary>
-        public void Rebuild() { var s = _s; var at = _at.Path; Build(); Edges(); Show(s, at); }
+        public void Rebuild() { var s = _s; var at = _at.Path; _s = null; Build(); Edges(); Show(s, at); }
 
         void Build()
         {
@@ -147,6 +148,9 @@ namespace ArtCore.Archive
             gear.Margin = new Thickness(6, 0, 0, 6);
             tools.Children.Add(more.DockTo(Dock.Right));
             tools.Children.Add(gear.DockTo(Dock.Right));
+            var look = Ui.IconButton(Fa.TableColumns, Loc.T("look.toggle") + "   F3", () => ShowLook(!S.Preview), 15, 32, 34);
+            look.Margin = new Thickness(6, 0, -4, 6);
+            tools.Children.Add(look.DockTo(Dock.Right));
             var search = new Grid { Width = 210, Margin = new Thickness(4, 0, 0, 6), VerticalAlignment = VerticalAlignment.Center };
             _find = new TextBox { Height = 32, Padding = new Thickness(28, 0, 6, 0) };
             var glass = Ui.Icon(Fa.MagnifyingGlass, "muted", 13);
@@ -194,6 +198,8 @@ namespace ArtCore.Archive
             _body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(S.SideWidth), MinWidth = 150, MaxWidth = 600 });
             _body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1) });
             _body.ColumnDefinitions.Add(new ColumnDefinition { MinWidth = 300 });
+            _body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1) });
+            _body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(S.PreviewWidth), MaxWidth = 900 });
             _side = new Border().Bg("chrome");
             var left = new DockPanel { Margin = new Thickness(8, 12, 8, 6) };
             _recent = new StackPanel { Margin = new Thickness(0, 10, 0, 4) };
@@ -213,6 +219,13 @@ namespace ArtCore.Archive
             _body.Children.Add(_list.At(0, 2));
             _body.Children.Add(split.At(0, 1));
             Panel.SetZIndex(split, 5);
+            _look = new Border().Bg("window");
+            _body.Children.Add(_look.At(0, 4));
+            _body.Children.Add(new Border().Bg("border").At(0, 3));
+            var split2 = new GridSplitter { Width = 7, HorizontalAlignment = HorizontalAlignment.Left, Background = Brushes.Transparent, Margin = new Thickness(-3, 0, 0, 0), ResizeBehavior = GridResizeBehavior.PreviousAndNext, ResizeDirection = GridResizeDirection.Columns, Focusable = false };
+            _body.Children.Add(split2.At(0, 3));
+            Panel.SetZIndex(split2, 5);
+            Arrange();
             _center = new ContentControl { Focusable = false };
             _root.Children.Add(_center);
             Content = _root;
@@ -247,7 +260,7 @@ namespace ArtCore.Archive
             {
                 var b = (Button)_tools.Children[i];
                 var t = (TextBlock)((StackPanel)b.Content).Children[1];
-                t.Visibility = ActualWidth > 0 && ActualWidth < 1110 ? Visibility.Collapsed : Visibility.Visible;
+                t.Visibility = ActualWidth > 0 && ActualWidth < 1150 ? Visibility.Collapsed : Visibility.Visible;
                 ((TextBlock)((StackPanel)b.Content).Children[0]).Margin = new Thickness(0, 0, t.Visibility == Visibility.Visible ? 8 : 0, 0);
                 if (b.ToolTip == null) b.ToolTip = t.Text;
             }
@@ -363,6 +376,9 @@ namespace ArtCore.Archive
             else if (ctrl && k == Key.T) a = () => Ops.Test(this, _s);
             else if (ctrl && k == Key.I) a = Info;
             else if (none && k == Key.F5) a = Reload;
+            else if (none && k == Key.F3) a = () => ShowLook(!S.Preview);
+            else if (none && k == Key.F2) a = RenameSelected;
+            else if (ctrlShift && k == Key.N) a = NewFolder;
             else if (none && k == Key.Escape && _find.Text.Length > 0) a = () => { _find.Text = ""; _list.Focus(); };
             else if (text) return;
             else if (none && k == Key.Enter) a = OpenSelected;
@@ -398,7 +414,9 @@ namespace ArtCore.Archive
             if (_s != null)
             {
                 m.Items.Add(new Separator());
+                m.Items.Add(Item(Loc.T("convert"), Fa.Shuffle, ConvertThis));
                 m.Items.Add(Item(Loc.T("info"), Fa.CircleInfo, Info, "Ctrl+I"));
+                m.Items.Add(Item(Loc.T("hash"), Fa.Fingerprint, Hash));
                 m.Items.Add(Item(Loc.T("showInFolder"), Fa.FolderOpen, () => System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + _s.Path + "\"")));
                 if (_s.List.Type == "zip")
                 {
@@ -414,7 +432,9 @@ namespace ArtCore.Archive
                 m.Items.Add(Item(Loc.T("reload"), Fa.ArrowRotateRight, Reload, "F5"));
                 m.Items.Add(Item(Loc.T("closeArchive"), Fa.Xmark, () => Show(null, "")));
             }
+            else m.Items.Add(Item(Loc.T("convert"), Fa.Shuffle, ConvertThis));
             m.Items.Add(new Separator());
+            m.Items.Add(Item(Loc.T("vault"), Fa.Key, () => new PasswordsWindow(this).ShowDialog()));
             m.Items.Add(Item(Loc.T("settings"), Fa.Gear, () => new SettingsWindow(this).ShowDialog()));
             m.Items.Add(Item(Loc.T("about"), Fa.CircleInfo, () => new AboutWindow(this).ShowDialog()));
             Open(m, at);
@@ -426,6 +446,7 @@ namespace ArtCore.Archive
             bool can = _s?.List.CanChange == true;
             m.Items.Add(Item(Loc.T("add.files"), Fa.FileCirclePlus, () => { var f = PickFiles(); if (f != null) AddFiles(f); }, "", can));
             m.Items.Add(Item(Loc.T("add.folder"), Fa.FolderPlus, () => { var f = Native.PickFolder(Hwnd, Loc.T("add.folder"), ""); if (f != null) AddFiles(new List<string> { f }); }, "", can));
+            m.Items.Add(Item(Loc.T("newFolder") + "…", Fa.FolderPlus, NewFolder, "Ctrl+Shift+N", can));
             if (!can && _s != null) m.Items.Add(new MenuItem { Header = Loc.T("add.no", _s.List.TypeTitle), IsEnabled = false });
             m.Items.Add(new Separator());
             m.Items.Add(Item(Loc.T("new"), Fa.BoxArchive, PickNew, "Ctrl+N"));

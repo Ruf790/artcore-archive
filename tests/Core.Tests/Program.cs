@@ -37,6 +37,8 @@ namespace ArtCore.Archive.Tests
             Directory.CreateDirectory(_tmp);
             AppPaths.Override(Path.Combine(_tmp, "data"));
             if (Windows) Environment.SetEnvironmentVariable("ARTCORE_7Z", Path.Combine(Root, "third_party", "7zip", "7z.exe"));
+            Environment.SetEnvironmentVariable("ARTCORE_SFX", Path.Combine(Root, "third_party", "7zip", "7z.sfx"));
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
             int pass = 0, fail = 0;
             foreach (var m in typeof(Program).GetMethods(BindingFlags.Static | BindingFlags.NonPublic).Where(m => m.GetCustomAttribute<TestAttribute>() != null))
             {
@@ -341,6 +343,94 @@ namespace ArtCore.Archive.Tests
             A.Eq("n.zip|n.zip.txt", string.Join("|", Directory.GetFileSystemEntries(Path.GetDirectoryName(arc)!).Select(Path.GetFileName).OrderBy(x => x, StringComparer.Ordinal)));
         }
 
+        [Test] static void SmartFolder()
+        {
+            var d = New("smart");
+            string[] one = { "Игра/readme.txt", "Игра/data/a.bin" };
+            Node tree(params string[] files) { var l = new Listing(); foreach (var f in files) l.Entries.Add(new Entry { Raw = f, Path = f }); return Node.Build(l); }
+            string at(Node n, string own, bool smart = true) { var p = Jobs.Place(n, d, own, smart); return p.to.Substring(d.Length) + ">" + p.show.Substring(d.Length); }
+            var s = Path.DirectorySeparatorChar;
+            A.Eq($">{s}Игра", at(tree(one), "Игра"), "no second folder"); A.Eq($">{s}Игра", at(tree(one), "game-v1"));
+            A.Eq($"{s}Игра>{s}Игра", at(tree(one), "Игра", false), "switched off");
+            A.Eq($"{s}x>{s}x", at(tree("Игра/a", "b.txt"), "x"), "a file beside it"); A.Eq($"{s}x>{s}x", at(tree("a/1", "b/1"), "x")); A.Eq($"{s}x>{s}x", at(tree("one.txt"), "x"), "a file alone keeps its folder");
+            Directory.CreateDirectory(Path.Combine(d, "Игра"));
+            A.Eq($"{s}game-v1>{s}game-v1", at(tree(one), "game-v1"), "a strange folder of this name is not mixed up"); A.Eq($">{s}Игра", at(tree(one), "Игра"), "its own one is");
+        }
+
+        [Test] static void Renaming()
+        {
+            foreach (var f in new[] { "7z", "zip" })
+            {
+                var src = Tree("rn" + f); var arc = Path.Combine(New("rna" + f), "x." + f); var pw = f == "zip" ? "abc" : Pass;
+                A.Good(Jobs.Create(arc, Top(src), new CreateOptions { Format = f, Password = pw }, out _));
+                var l = Open(arc, pw);
+                A.Good(Engine.Rename(l, "папка с пробелом", "новое имя 😀", pw)); A.Good(Engine.Rename(l, "readme.txt", "-@чит.txt", pw));
+                A.Good(Jobs.NewFolder(Open(arc, pw), "новое имя 😀", "внутри", pw));
+                l = Open(arc, pw); var t = Node.Build(l);
+                A.Eq(3, l.Files); A.True(t.Find("папка с пробелом") == null); A.True(t.Find("новое имя 😀/внутри") != null); A.Eq(1, t.Find("новое имя 😀/вложенная")!.Count); A.Eq("-@чит.txt", t.Files[0].Path);
+                A.Eq(f == "7z", l.HeadersEncrypted, "names stay hidden");
+                var o = New("rno"); A.Good(Engine.Extract(l, o, null, Overwrite.Replace, pw)); A.Eq("привет\n", File.ReadAllText(Path.Combine(o, "-@чит.txt")));
+            }
+        }
+
+        [Test] static void Converting()
+        {
+            var d = New("conv");
+            var l = Open(Sample("rar5-psw.rar"));
+            A.Good(Jobs.Convert(l, "password", 0, Path.Combine(d, "a.7z"), new CreateOptions { Password = "новый", HideNames = true }, out var made));
+            A.Eq(l.Files, Open(made, "новый").Files);
+            l = Open(Sample("rar5-subdirs.rar"));
+            A.Good(Jobs.Convert(l, null, 0, Path.Combine(d, "b.zip"), new CreateOptions { Format = "zip" }, out made));
+            A.Eq("sub/dir1/file1.txt|sub/dir2/file2.txt|sub/with space/long fn.txt|sub/üȵĩöḋè/file.txt", string.Join("|", Open(made).Entries.Where(e => !e.IsDir).Select(e => e.Path).OrderBy(x => x, StringComparer.Ordinal)));
+            // a wrong password, a damaged one: nothing comes out
+            var r = Jobs.Convert(Open(Sample("rar5-psw.rar")), "x", 0, Path.Combine(d, "c.zip"), new CreateOptions { Format = "zip" }, out _);
+            A.True(!r.Usable && r.WrongPassword);
+            A.Eq("a.7z|b.zip", string.Join("|", Directory.GetFileSystemEntries(d).Select(Path.GetFileName).OrderBy(x => x)));
+        }
+
+        [Test] static void SelfExtracting()
+        {
+            var src = Tree("sfx"); var exe = Path.Combine(New("sfxa"), "мой.exe");
+            A.Good(Jobs.Create(exe, Top(src), new CreateOptions { Format = "exe", Password = "п", HideNames = true, Volume = 1 << 20 }, out var made)); A.Eq(exe, made);
+            var b = File.ReadAllBytes(exe); A.True(b[0] == 'M' && b[1] == 'Z'); A.True(File.ReadAllBytes(Engine.Sfx).SequenceEqual(b.Take((int)new FileInfo(Engine.Sfx).Length)), "the module of 7-Zip is unchanged");
+            var l = Open(exe, "п"); A.Eq(3, l.Files); A.True(!l.CanChange); A.True(l.HeadersEncrypted);
+            var o = New("sfxo"); A.Good(Engine.Extract(l, o, null, Overwrite.Replace, "п")); Same(src, o);
+        }
+
+        [Test] static void Sums()
+        {
+            var c = new Checksums(); var b = Encoding.ASCII.GetBytes("123456789"); c.Write(b, 0, b.Length);
+            A.Eq("CBF43926", c.Crc32); A.Eq("15e2b0d3c33891ebb0f1ef609ec419420c20e320ce94c65fbc8c3312448eb225", c.Sha256);
+            A.True(Checksums.Match("SHA-256: 15E2B0D3C33891EBB0F1EF609EC419420C20E320CE94C65FBC8C3312448EB225", c.Crc32, c.Sha256)); A.True(Checksums.Match("cbf43926", c.Crc32, c.Sha256)); A.True(!Checksums.Match("cbf43927 x", c.Crc32, c.Sha256)); A.True(!Checksums.Match("", c.Crc32, c.Sha256));
+            // out of archives: the same as the archive itself says
+            var src = Tree("sum"); var arc = Path.Combine(New("suma"), "s.7z"); A.Good(Engine.Create(arc, Top(src), new CreateOptions { Password = Pass }));
+            var l = Open(arc, Pass);
+            foreach (var e in l.Entries.Where(e => !e.IsDir)) { c = new Checksums(); A.Good(Engine.Read(l, e.Raw, c, Pass)); A.Eq(e.Size, c.Length); A.Eq(e.Crc, c.Crc32, e.Path); }
+            var f = Path.Combine(src, "readme.txt"); c = new Checksums(); A.Good(Engine.Read(l, "readme.txt", c, Pass)); A.Eq(Checksums.OfFile(f).Sha256, c.Sha256);
+            // tar.gz
+            var tar = Path.Combine(_tmp, "suma", "s.tar"); A.Good(Engine.Create(tar, Top(src), new CreateOptions { Format = "tar" })); A.Good(Engine.Create(tar + ".gz", new[] { tar }, new CreateOptions { Format = "gzip" }));
+            var ms = new MemoryStream(); A.Good(Engine.Read(Open(tar + ".gz"), "readme.txt", ms, null)); A.Eq("привет\n", Encoding.UTF8.GetString(ms.ToArray()));
+        }
+
+        [Test] static void Texts1251AndArt()
+        {
+            A.Eq("привет", TextGuess.Read(Encoding.UTF8.GetBytes("привет"), "a.txt")); A.Eq("привет", TextGuess.Read(Encoding.GetEncoding(1251).GetBytes("привет"), "a.txt"));
+            A.Eq("▄█▀ a", TextGuess.Read(Encoding.GetEncoding(437).GetBytes("▄█▀ a"), "x.nfo")); A.Eq("приве", TextGuess.Read(Encoding.UTF8.GetBytes("привет").Take(11).ToArray(), "a.txt"), "cut in a letter");
+            A.Eq(null, TextGuess.Read(new byte[] { 1, 0, 2 }, "a.txt")); A.Eq("ab", TextGuess.Read(new byte[] { 0xff, 0xfe, 97, 0, 98, 0 }, "a")); A.Eq("", TextGuess.Read(new byte[0], "a"));
+        }
+
+        [Test] static void ProfilesAndNames()
+        {
+            var p = new Profile { Name = "Бэкап трекера", Format = "zip", Level = 9, Volume = "700m", Each = true, Date = true, Secret = "abc" };
+            var q = Profile.FromJson(Profile.ToJson(new[] { p, new Profile { Name = "2" } }));
+            A.Eq(2, q.Count); A.Eq(p.Id, q[0].Id); A.Eq("Бэкап трекера", q[0].Name); A.Eq(9, q[0].Level); A.True(q[0].Each && q[0].Date); A.Eq("abc", q[0].Secret); A.Eq("7z", q[1].Format);
+            A.Eq(0, Profile.FromJson("{\"profiles\":[{\"Id\":\"\\\" & calc\"},{\"Name\":\"x\"},5]}").Count);
+            Profile.Save(q); A.Eq(2, Profile.Load().Count);
+            A.Eq("Бэкап 2026-01-05", Profile.Dated("Бэкап", new DateTime(2026, 1, 5)));
+            var d = New("nf"); Directory.CreateDirectory(Path.Combine(d, "v1.2")); foreach (var f in new[] { "a.txt", "a.jpg", "b.txt", ".conf" }) File.WriteAllText(Path.Combine(d, f), "");
+            A.Eq("v1.2|a.txt|a.jpg|b|.conf", string.Join("|", Jobs.NamesFor(new[] { "v1.2", "a.txt", "a.jpg", "b.txt", ".conf" }.Select(x => Path.Combine(d, x)))));
+        }
+
         [Test] static void NotAnArchive()
         {
             var f = Path.Combine(New("bad"), "x.rar"); File.WriteAllText(f, "this is no archive");
@@ -455,7 +545,7 @@ namespace ArtCore.Archive.Tests
             s.Recent.Add("D:\\ё.rar");
             var t = Settings.FromJson(s.ToJson());
             A.Eq("zip", t.Format); A.Eq(9, t.Level); A.Eq("700m", t.Volume); A.Eq("D:\\ё.rar", t.Recent[0]);
-            t = Settings.FromJson("{\"Format\":\"exe\",\"Level\":3,\"Volume\":\"zz\",\"W\":\"x\"}");
+            t = Settings.FromJson("{\"Format\":\"bad\",\"Level\":3,\"Volume\":\"zz\",\"W\":\"x\"}");
             A.Eq("7z", t.Format); A.Eq(5, t.Level); A.Eq("", t.Volume); A.Eq(1180, t.W);
             // two windows
             var a = new Settings(); var b = new Settings();

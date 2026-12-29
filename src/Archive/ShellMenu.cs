@@ -41,15 +41,20 @@ namespace ArtCore.Archive
         {
             foreach (var p in Formats.Extensions.Select(ForArchive).Concat(Places)) Registry.CurrentUser.DeleteSubKeyTree(p, false);
             if (!on) return;
-            var pack = new[] { ("6add", "verb.add", "--add"), ("7zip", "verb.zip", "--zip"), ("87z", "verb.7z", "--7z") };
+            var convert = ("5convert", Loc.T("verb.convert"), "--convert");
+            var add = ("6add", Loc.T("verb.add"), "--add");
+            var hash = ("9hash", Loc.T("verb.hash"), "--hash");
+            var pack = new List<(string, string, string)> { add, ("7zip", Loc.T("verb.zip"), "--zip"), ("87z", Loc.T("verb.7z"), "--7z") };
+            // more than 16 items the menu of Windows does not take
+            foreach (var p in Profile.Load().Take(8)) pack.Add(("8p" + p.Id, "★ " + p.Name.Replace("&", "&&"), Ops.ProfileVerb + p.Id));
             foreach (var e in Formats.Extensions)
-                Cascade(ForArchive(e), null, new[] { ("1here", "verb.here", "--here"), ("2folder", "verb.folder", "--folder"), ("3open", "verb.open", ""), ("4test", "verb.test", "--test"), pack[0] });
+                Cascade(ForArchive(e), null, new[] { ("1here", Loc.T("verb.here"), "--here"), ("2folder", Loc.T("verb.folder"), "--folder"), ("3open", Loc.T("verb.open"), ""), ("4test", Loc.T("verb.test"), "--test"), convert, add, hash });
             // an archive has its own menu above, with adding in it
-            Cascade(Places[0], "NOT (" + string.Join(" OR ", Formats.Extensions.Select(e => "System.FileExtension:=." + e)) + ")", pack);
+            Cascade(Places[0], "NOT (" + string.Join(" OR ", Formats.Extensions.Select(e => "System.FileExtension:=." + e)) + ")", pack.Concat(new[] { hash }));
             Cascade(Places[1], null, pack);
         }
 
-        static void Cascade(string path, string? applies, (string id, string text, string verb)[] items)
+        static void Cascade(string path, string? applies, IEnumerable<(string id, string text, string verb)> items)
         {
             using (var k = Registry.CurrentUser.CreateSubKey(path))
             {
@@ -61,9 +66,9 @@ namespace ArtCore.Archive
                 foreach (var i in items)
                     using (var s = k.CreateSubKey(@"shell\" + i.id))
                     {
-                        s.SetValue("MUIVerb", Loc.T(i.text));
+                        s.SetValue("MUIVerb", i.text);
                         s.SetValue("MultiSelectModel", "Player");
-                        if (i.id == "6add" && items.Length > 3) s.SetValue("CommandFlags", 0x20 /* a line above */, RegistryValueKind.DWord);
+                        if (i.id == "9hash" || i.id == "5convert") s.SetValue("CommandFlags", 0x20 /* a line above */, RegistryValueKind.DWord);
                         using (var c = s.CreateSubKey("command")) c.SetValue("", "\"" + Exe + "\" " + (i.verb.Length > 0 ? i.verb + " " : "") + "\"%1\"");
                     }
             }

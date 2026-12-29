@@ -89,7 +89,7 @@ namespace ArtCore.Archive.Core
 
     public sealed class CreateOptions
     {
-        /// <summary>"7z" or "zip".</summary>
+        /// <summary>"7z", "zip" or "exe": a 7z that unpacks itself.</summary>
         public string Format = "7z";
         public int Level = 5;
         public string Password = "";
@@ -114,6 +114,9 @@ namespace ArtCore.Archive.Core
                 return _exe = Environment.GetEnvironmentVariable("ARTCORE_7Z") ?? (File.Exists(here) ? here : "7z");
             }
         }
+
+        /// <summary>The part of 7-Zip that is put before an archive to make it a program.</summary>
+        public static string Sfx => Environment.GetEnvironmentVariable("ARTCORE_SFX") ?? Path.Combine(AppPaths.AppDir, "7z.sfx");
 
         /// <summary>Called with each started process: the window ties it to its own life.</summary>
         public static Action<Process>? Started;
@@ -239,14 +242,14 @@ namespace ArtCore.Archive.Core
         /// <summary>Switches go right after the command: behind "--" everything is a name.</summary>
         static IEnumerable<string> With(IEnumerable<string> args, params string[] more) => args.Take(1).Concat(more).Concat(args.Skip(1));
 
-        static Outcome Run(IEnumerable<string> args, string? password, Action<Step>? progress, JobControl? ctl, Action<string>? line = null)
+        static Outcome Run(IEnumerable<string> args, string? password, Action<Step>? progress, JobControl? ctl, Action<string>? line = null, Stream? sink = null)
         {
             var w = new Watcher { Progress = progress, Line = line };
-            using (var p = Start(With(args, "-sccUTF-8", "-scsUTF-16LE", "-bso1", "-bse2", progress != null ? "-bsp1" : "-bsp0")))
+            using (var p = Start(With(args, "-sccUTF-8", "-scsUTF-16LE", sink != null ? "-bso0" : "-bso1", "-bse2", progress == null ? "-bsp0" : sink != null ? "-bsp2" : "-bsp1"), sink != null))
             {
                 ctl?.Add(p);
                 var e = Task.Run(() => Read(p.StandardError, s => w.Piece(s, true)));
-                var o = Task.Run(() => Read(p.StandardOutput, s => w.Piece(s, false)));
+                var o = Task.Run(() => { if (sink != null) p.StandardOutput.BaseStream.CopyTo(sink); else Read(p.StandardOutput, s => w.Piece(s, false)); });
                 Password(p, password);
                 Task.WaitAll(e, o);
                 p.WaitForExit();
@@ -256,12 +259,12 @@ namespace ArtCore.Archive.Core
         }
 
         /// <summary>backup.tar.gz: one engine unpacks the outer file straight into another one that reads the tar. Nothing is written in between.</summary>
-        static Outcome Pipe(string archive, IEnumerable<string> args, Action<Step>? progress, JobControl? ctl, Action<string>? line = null)
+        static Outcome Pipe(string archive, IEnumerable<string> args, Action<Step>? progress, JobControl? ctl, Action<string>? line = null, Stream? sink = null)
         {
             var first = new Watcher { Progress = progress };
             var second = new Watcher { Line = line };
             using (var a = Start(new[] { "x", "-so", "-sccUTF-8", "-bse2", progress != null ? "-bsp2" : "-bsp0", "--", archive }, true))
-            using (var b = Start(args.Concat(new[] { "-si", "-ttar", "-sccUTF-8", "-scsUTF-16LE", "-bso1", "-bse2", "-bsp0" })))
+            using (var b = Start(args.Concat(new[] { "-si", "-ttar", "-sccUTF-8", "-scsUTF-16LE", sink != null ? "-bso0" : "-bso1", "-bse2", "-bsp0" }), sink != null))
             {
                 ctl?.Add(a); ctl?.Add(b);
                 a.StandardInput.Close();
@@ -269,7 +272,7 @@ namespace ArtCore.Archive.Core
                 {
                     Task.Run(() => Read(a.StandardError, s => first.Piece(s, true))),
                     Task.Run(() => Read(b.StandardError, s => second.Piece(s, true))),
-                    Task.Run(() => Read(b.StandardOutput, s => second.Piece(s, false))),
+                    Task.Run(() => { if (sink != null) b.StandardOutput.BaseStream.CopyTo(sink); else Read(b.StandardOutput, s => second.Piece(s, false)); }),
                     Task.Run(() =>
                     {
                         try
@@ -379,7 +382,9 @@ namespace ArtCore.Archive.Core
         /// <summary>Creates an archive from files and folders. The file must not exist yet.</summary>
         public static Outcome Create(string archive, IEnumerable<string> files, CreateOptions o, Action<Step>? progress = null, JobControl? ctl = null)
         {
-            var a = new List<string> { "a", "-t" + o.Format, "-mx=" + o.Level, "-ssw", "-spd" };
+            bool exe = o.Format == "exe";
+            var a = new List<string> { "a", "-t" + (exe ? "7z" : o.Format), "-mx=" + o.Level, "-ssw", "-spd" };
+            if (exe) a.Add("-sfx" + Sfx);
             if (o.Format == "zip") a.Add("-mcu=on");
             if (o.Password.Length > 0)
             {
@@ -387,7 +392,7 @@ namespace ArtCore.Archive.Core
                 if (o.Format == "zip") a.Add("-mem=AES256");
                 else if (o.HideNames) a.Add("-mhe=on");
             }
-            if (o.Volume > 0) a.Add("-v" + o.Volume + "b");
+            if (o.Volume > 0 && !exe) a.Add("-v" + o.Volume + "b");
             using (var n = new Names(files.Select(Dir)))
             {
                 a.Add("-i" + n.Arg);
@@ -414,6 +419,28 @@ namespace ArtCore.Archive.Core
                 a.Add("-i" + n.Arg);
                 a.Add("--"); a.Add(l.File);
                 return Run(a, lockIt ? password : null, progress ?? (_ => { }), ctl);
+            }
+        }
+
+        /// <summary>Another name (with its path) for a file or a folder with all that is in it.</summary>
+        public static Outcome Rename(Listing l, string old, string now, string? password, Action<Step>? progress = null, JobControl? ctl = null)
+        {
+            var a = new List<string> { "rn", "-t" + l.Type, "-spd" };
+            if (l.HeadersEncrypted) a.Add("-mhe=on");
+            a.AddRange(new[] { "--", l.File, old, now });
+            return Run(a, password, progress ?? (_ => { }), ctl);
+        }
+
+        /// <summary>The content of one file, without writing it to the disk.</summary>
+        public static Outcome Read(Listing l, string name, Stream to, string? password, int codePage = 0, Action<Step>? progress = null, JobControl? ctl = null)
+        {
+            using (var n = new Names(new[] { name }))
+            {
+                var a = new List<string> { "x", "-so", "-spd", "-i" + n.Arg };
+                if (l.PackedTar) return Pipe(l.File, a, progress, ctl, null, to);
+                a.AddRange(CodePage(codePage));
+                a.Add("--"); a.Add(l.File);
+                return Run(a, password, progress, ctl, null, to);
             }
         }
 

@@ -97,14 +97,22 @@ namespace ArtCore.Archive
                 return c;
             }
             var name = col("name", 320);
-            col("size", 92, true);
-            col("packed", 92, true);
-            col("ratio", 128);
-            col("date", 132);
-            col("type", 130);
+            var size = col("size", 92, true);
+            var packed = col("packed", 92, true);
+            var ratio = col("ratio", 128);
+            var date = col("date", 132);
+            var type = col("type", 130);
             l.View = v;
-            l.SizeChanged += (s, e) => { if (e.WidthChanged) name.Width = Math.Max(180, l.ActualWidth - 21 - v.Columns.Skip(1).Sum(c => c.ActualWidth)); };
-            l.SelectionChanged += (s, e) => { State(); Tips(); };
+            l.SizeChanged += (s, e) =>
+            {
+                if (!e.WidthChanged) return;
+                // a narrow list: the less important columns go, the name stays readable
+                var full = new[] { (size, 92.0), (date, 132.0), (ratio, 128.0), (packed, 92.0), (type, 130.0) };
+                double room = l.ActualWidth - 21 - 200;
+                foreach (var x in full) { bool fits = room >= x.Item2; x.Item1.Width = fits ? x.Item2 : 0; room = fits ? room - x.Item2 : -1; }
+                name.Width = Math.Max(180, l.ActualWidth - 21 - full.Sum(x => x.Item1.Width));
+            };
+            l.SelectionChanged += (s, e) => { State(); Tips(); Look(); };
             l.MouseDoubleClick += (s, e) => { if (e.ChangedButton == MouseButton.Left && ItemAt(e.OriginalSource) != null) { e.Handled = true; OpenSelected(); } };
             l.PreviewMouseLeftButtonDown += (s, e) =>
             {
@@ -165,6 +173,9 @@ namespace ArtCore.Archive
         /// <summary>Another archive (null = the first page), or the same one after a change.</summary>
         internal void Show(Session? s, string folder)
         {
+            if (_s != null && (s == null || s.Path != _s.Path)) Settle();
+            LookStop();
+            _lookAt = "\0";
             _s = s;
             _message.Visibility = Visibility.Collapsed;
             _root.Tag = s != null;
@@ -297,6 +308,7 @@ namespace ArtCore.Archive
             if (rows.Count > 0 && keep.Count == 0) _list.ScrollIntoView(rows[0]);
             State();
             Tips();
+            Look();
         }
 
         IEnumerable<Row> Sorted(IEnumerable<Row> r, bool folders)
@@ -413,20 +425,22 @@ namespace ArtCore.Archive
         {
             if (_s == null) return;
             var c = Chosen();
-            var to = Path.Combine(Path.GetDirectoryName(_s.Path)!, Formats.BaseName(_s.Path));
-            if (Ops.Extract(this, _s, c.names == null ? "" : Sub, c.names, c.paths, to, "ask", S.OpenAfter)) Good(Loc.T("extract.done", to), (Loc.T("extract.show"), () => Ops.ShowFolder(to)));
+            var dir = Path.GetDirectoryName(_s.Path)!;
+            var to = Path.Combine(dir, Formats.BaseName(_s.Path));
+            var p = c.names == null ? Jobs.Place(_s.Root, dir, Formats.BaseName(_s.Path), S.Smart) : (to: to, show: to);
+            if (Ops.Extract(this, _s, c.names == null ? "" : Sub, c.names, c.paths, p.to, "ask", S.OpenAfter, "", p.show)) Good(Loc.T("extract.done", p.show), (Loc.T("extract.show"), () => Ops.ShowFolder(p.show)));
         }
 
         internal void ExtractTo()
         {
             if (_s == null) return;
             var c = Chosen();
-            var w = new ExtractWindow(this, _s.Path, Selected.Count);
+            var w = new ExtractWindow(this, _s.Path, Selected.Count, _s.Root);
             w.ShowDialog();
             if (!w.Ok) return;
-            var to = w.Folder;
+            var (to, show) = w.Place;
             if (!w.Selected) c = (null, null);
-            if (Ops.Extract(this, _s, c.names == null ? "" : Sub, c.names, c.paths, to, w.Over, w.OpenAfter)) Good(Loc.T("extract.done", to), (Loc.T("extract.show"), () => Ops.ShowFolder(to)));
+            if (Ops.Extract(this, _s, c.names == null ? "" : Sub, c.names, c.paths, to, w.Over, w.OpenAfter, "", show)) Good(Loc.T("extract.done", show), (Loc.T("extract.show"), () => Ops.ShowFolder(show)));
         }
 
         internal void OpenSelected()
@@ -440,8 +454,12 @@ namespace ArtCore.Archive
             var f = Ops.ForView(this, _s, e);
             if (f == null) return;
             LastView = f;
-            // a changed copy would not go back into the archive: the program that opens it says "read only"
-            if (!inner && !Formats.CanRun(f)) File.SetAttributes(f, FileAttributes.ReadOnly);
+            if (!inner && !Formats.CanRun(f))
+            {
+                if (CanEdit(e, f)) Watch(e, f);
+                // a changed copy could not go back into this archive: the program that opens it says "read only"
+                else File.SetAttributes(f, FileAttributes.ReadOnly);
+            }
             if (App.SelfTestMode) return;
             if (inner) System.Diagnostics.Process.Start(System.Diagnostics.Process.GetCurrentProcess().MainModule!.FileName, "\"" + f + "\"");
             else Ops.Shell(this, f);
@@ -476,8 +494,11 @@ namespace ArtCore.Archive
             {
                 m.Items.Add(new Separator());
                 m.Items.Add(Item(Loc.T("row.copy"), Fa.Copy, CopyNames, "Ctrl+C"));
+                if (r.Any(x => x.File != null)) m.Items.Add(Item(Loc.T("hash"), Fa.Fingerprint, Hash));
+                if (r.Count == 1) m.Items.Add(Item(Loc.T("rename") + "…", Fa.Pen, RenameSelected, "F2", _s.List.CanChange && _find.Text.Trim().Length == 0));
                 m.Items.Add(Item(Loc.T("deleteFrom"), Fa.Trash, DeleteSelected, "Del", _s.List.CanChange));
             }
+            else if (_s.List.CanChange) m.Items.Add(Item(Loc.T("newFolder") + "…", Fa.FolderPlus, NewFolder, "Ctrl+Shift+N"));
             m.PlacementTarget = _list;
             m.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
             m.IsOpen = true;

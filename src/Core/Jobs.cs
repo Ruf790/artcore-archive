@@ -102,6 +102,68 @@ namespace ArtCore.Archive.Core
             finally { Remove(tmp); }
         }
 
+        /// <summary>
+        /// Where the whole archive goes when it should get its own folder. An archive with one folder in it brings that folder along:
+        /// around it no second one is made, unless another folder of this name is already there.
+        /// </summary>
+        /// <returns>to: the folder for the engine, show: the one where the files are then.</returns>
+        public static (string to, string show) Place(Node root, string dir, string own, bool smart)
+        {
+            var inside = Path.Combine(dir, own);
+            if (!smart || root.Files.Count > 0 || root.Folders.Count != 1) return (inside, inside);
+            var name = root.Folders[0].Name;
+            if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name.EndsWith(".", StringComparison.Ordinal) || name.EndsWith(" ", StringComparison.Ordinal)) return (inside, inside);
+            var there = Path.Combine(dir, name);
+            if (File.Exists(there) || Directory.Exists(there) && !string.Equals(name, own, StringComparison.OrdinalIgnoreCase)) return (inside, inside);
+            return (dir, there);
+        }
+
+        /// <summary>Another format for an archive that exists: unpacked beside the new one, packed again, counted. The old one is not touched.</summary>
+        public static Outcome Convert(Listing l, string? password, int codePage, string target, CreateOptions o, out string made, Action<Step>? progress = null, JobControl? ctl = null)
+        {
+            made = target;
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            var tmp = Staging(Path.GetDirectoryName(target)!);
+            try
+            {
+                Action<Step> part(double from, double share) => s => progress?.Invoke(new Step { Percent = (int)(from + s.Percent * share), File = s.File });
+                var r = Engine.Extract(l, tmp, null, Overwrite.Replace, password, codePage, false, part(0, 0.3), ctl);
+                if (r.Cancelled) return r;
+                // a damaged archive must not become a good-looking one
+                if (r.Code != 0) { r.Code = Math.Max(r.Code, 2); return r; }
+                var all = Directory.GetFileSystemEntries(tmp);
+                int files = Walk(tmp).Count(x => !Directory.Exists(x));
+                if (all.Length == 0 || files < l.Files) { r.Code = 2; r.Errors.Add(Loc.T("err.names")); return r; }
+                r = Create(target, all, o, out made, part(30, 0.7), ctl);
+                if (!r.Usable) return r;
+                Engine.List(made, o.Password.Length > 0 ? o.Password : null, out var n);
+                if (n.Files != files) { r.Code = 2; r.Errors.Add(Loc.T("err.count", n.Files, files)); }
+                return r;
+            }
+            finally { Remove(tmp); }
+        }
+
+        /// <summary>Names (without the ending) for one archive for each of these: "a.txt" → "a", but "a.txt" when there is an "a.jpg" too.</summary>
+        public static List<string> NamesFor(IEnumerable<string> files)
+        {
+            var l = files.Select(Engine.Dir).ToList();
+            var shorter = l.Select(f => Directory.Exists(f) ? Path.GetFileName(f) : Path.GetFileNameWithoutExtension(f)).Select((n, i) => n.Length > 0 ? n : Path.GetFileName(l[i])).ToList();
+            return shorter.Select((n, i) => shorter.Count(x => string.Equals(x, n, StringComparison.OrdinalIgnoreCase)) > 1 ? Path.GetFileName(l[i]) : n).ToList();
+        }
+
+        /// <summary>An empty folder in the archive.</summary>
+        public static Outcome NewFolder(Listing l, string sub, string name, string? password, Action<Step>? progress = null, JobControl? ctl = null)
+        {
+            var tmp = Staging(Path.GetTempPath());
+            try
+            {
+                var d = Path.Combine(tmp, name);
+                Directory.CreateDirectory(d);
+                return Add(l, sub, new[] { d }, 5, password, progress, ctl);
+            }
+            finally { Remove(tmp); }
+        }
+
         /// <summary>The file that was being written when the job was stopped is not whole: away with it.</summary>
         static void Cut(Listing l, string folder, string name)
         {
