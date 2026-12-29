@@ -1,0 +1,87 @@
+OK    a Russian password is no good for ZIP
+OK    the passwords differ
+OK    the archive is there and open — C:\Users\runneradmin\AppData\Local\Temp\artcore archive тест\ArtCore_Pack.zip
+OK    nothing else is left beside it
+OK    rows
+OK    only the chosen ones
+OK    the question is the right one — 2 файла уже есть в этой папке: | C:\Users\runneradmin\AppData\Local\Temp\artcore archive тест\out
+OK    the old one was kept
+OK    the question is the right one — 12 файлов уже есть в этой папке: | C:\Users\runneradmin\AppData\Local\Temp\artcore archive тест\ArtCore_Pack
+OK    the whole archive over the old files
+OK    rows of a folder
+OK    the open folder is left out of the path
+OK    added into the open folder
+OK    a look at a file
+OK    it can be changed
+OK    the changed file goes back
+OK    with its new text
+OK    a name that is there already
+OK    renamed, a new folder
+OK    the question is the right one — Удалить из архива 0 файлов? Вернуть их будет нельзя.
+OK    the question is the right one — Удалить из архива 1 файл? Вернуть его будет нельзя.
+OK    deleted
+OK    the question is the right one — «setup.exe» это программа или сценарий: при открытии файл начнёт выполняться. Запускайте, только если доверяете тому, от кого архив.
+OK    a program does not start without a yes
+OK    search in all folders
+OK    the question is the right one — Архив «ArtCore_Pack.zip» в порядке. | Проверено 12 файлов
+OK    test
+OK    a stopped job leaves nothing
+OK    it had percents to show — 2
+OK    a locked 7z
+OK    opens with the second password
+OK    names are hidden
+OK    unpacked with the password
+OK    the same bytes
+OK    a middle volume of a RAR
+OK    RAR volumes are unpacked
+OK    RAR 5
+OK    the question is the right one — В архив RAR5 нельзя добавить файлы, его можно только распаковать. Создать новый архив из этих файлов?
+OK    the password was remembered
+OK    on the disk it cannot be read
+OK    now it opens by itself
+OK    a look at обложка.png
+OK    a look at index.php
+OK    a look at release.nfo
+OK    a look at broken.png
+OK    the sum of the file in the archive is the one on the disk
+OK    another sum
+OK    no extra folder around one folder
+OK    an exe
+OK    it ends
+OK    it has unpacked itself
+OK    the password of the profile is locked
+OK    by the profile
+OK    one archive for each
+OK    with the password
+OK    the question is the right one — Пароль профиля «Бэкап трекера» не читается: он сохранён в другой учётной записи Windows. Введите его заново и сохраните профиль.
+OK    a profile whose password is lost packs nothing
+OK    RAR became 7z
+OK    the RAR is still there
+OK    with all files
+OK    dragged out: a folder and a file, both are there
+OK    with all bytes
+OK    the archive stays open in another language
+OK    three starts end well
+OK    one archive for them
+OK    with three files
+OK    extract to its own folder
+OK    its files
+OK    a folder to 7z
+OK    the 7z
+OK    the program started with an archive stays open
+OK    and shows it
+OK    the program started with an archive stays open
+OK    and shows it
+OK    the menu is on
+OK    Explorer's menu for files
+OK    a click on Compress to ZIP
+OK    all three are in one archive
+OK    Explorer's menu for an archive, only once
+OK    a click on Extract here
+OK    Explorer's menu for a folder
+OK    a click on a profile
+OK    icons for all types
+OK    the icons are off too
+OK    the menu is off
+OK    nothing of it stays
+OK    all windows came — 0
