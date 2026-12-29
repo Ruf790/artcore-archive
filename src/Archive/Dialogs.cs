@@ -454,6 +454,7 @@ namespace ArtCore.Archive
                 s.Change(x => x.Language = v);
                 Loc.SetLanguage(v);
                 if (!App.SelfTestMode && ShellMenu.MenuOn) ShellMenu.Menu(true);
+                if (!App.SelfTestMode && ShellMenu.TypesOn) { ShellMenu.Types(true); Native.TypesChanged(); }
                 Close();
                 owner.Rebuild();
                 new SettingsWindow(owner).ShowDialog();

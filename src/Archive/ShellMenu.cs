@@ -69,6 +69,9 @@ namespace ArtCore.Archive
             }
         }
 
+        /// <summary>Every format is a type of its own: only so it has an icon and a name of its own.</summary>
+        static string Type(string ext) => "ArtCoreArchive." + ext;
+
         public static bool TypesOn
         {
             get { using (var k = Registry.CurrentUser.OpenSubKey(Classes + ProgId + @"\shell\open\command")) return k?.GetValue("") is string s && s.StartsWith("\"" + Exe + "\"", StringComparison.OrdinalIgnoreCase); }
@@ -84,14 +87,23 @@ namespace ArtCore.Archive
                 cu.DeleteSubKeyTree(Classes + @"Applications\" + AppInfo.ExeName, false);
                 cu.DeleteSubKeyTree(@"Software\ArtCore\ArtCoreArchive", false);
                 using (var k = cu.OpenSubKey(@"Software\RegisteredApplications", true)) k?.DeleteValue(AppInfo.Name, false);
-                foreach (var e in Formats.Extensions) using (var k = cu.OpenSubKey(Classes + "." + e + @"\OpenWithProgids", true)) k?.DeleteValue(ProgId, false);
+                foreach (var e in Formats.Extensions)
+                {
+                    cu.DeleteSubKeyTree(Classes + Type(e), false);
+                    using (var k = cu.OpenSubKey(Classes + "." + e + @"\OpenWithProgids", true)) { k?.DeleteValue(Type(e), false); k?.DeleteValue(ProgId, false); }
+                }
                 return;
             }
             void set(string path, string name, string value) { using (var k = cu.CreateSubKey(path)) k.SetValue(name, value); }
             var command = "\"" + Exe + "\" \"%1\"";
-            set(Classes + ProgId, "", Loc.T("type.archive"));
-            set(Classes + ProgId + @"\DefaultIcon", "", Exe + ",0");
-            set(Classes + ProgId + @"\shell\open\command", "", command);
+            void type(string id, string name, string icon)
+            {
+                set(Classes + id, "", name);
+                set(Classes + id + @"\DefaultIcon", "", System.IO.Path.Combine(AppPaths.AppDir, "icons", icon + ".ico"));
+                set(Classes + id + @"\shell\open\command", "", command);
+            }
+            // 1.0 had this one for all archives: whoever chose the program then still has it in the settings of Windows
+            type(ProgId, Loc.T("type.archive"), "archive");
             set(Classes + @"Applications\" + AppInfo.ExeName, "FriendlyAppName", AppInfo.Name);
             set(Classes + @"Applications\" + AppInfo.ExeName + @"\shell\open\command", "", command);
             set(Capabilities, "ApplicationName", AppInfo.Name);
@@ -100,8 +112,10 @@ namespace ArtCore.Archive
             set(@"Software\RegisteredApplications", AppInfo.Name, Capabilities);
             foreach (var e in Formats.Extensions)
             {
-                set(Classes + "." + e + @"\OpenWithProgids", ProgId, "");
-                set(Capabilities + @"\FileAssociations", "." + e, ProgId);
+                type(Type(e), Loc.T("kind.archive", e.ToUpperInvariant()), e);
+                using (var k = cu.OpenSubKey(Classes + "." + e + @"\OpenWithProgids", true)) k?.DeleteValue(ProgId, false);
+                set(Classes + "." + e + @"\OpenWithProgids", Type(e), "");
+                set(Capabilities + @"\FileAssociations", "." + e, Type(e));
             }
         }
 

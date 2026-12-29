@@ -7,7 +7,7 @@ namespace ArtCore.Archive.Core
     public static class AppInfo
     {
         public const string Name = "ArtCore Archive";
-        public const string Version = "1.0.1";
+        public const string Version = "1.0.2";
         public const string Repo = "Ruf790/artcore-archive";
         public const string RepoUrl = "https://github.com/" + Repo;
         public const string ExeName = "ArtCoreArchive.exe";

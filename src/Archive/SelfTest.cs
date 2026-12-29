@@ -395,7 +395,9 @@ namespace ArtCore.Archive
             if (items.Count == 0) Note(top);
             Check("a click on Extract here", await comes(Path.Combine(e, "3.txt")));
             Eq("Explorer's menu for a folder", "Добавить в архив…|Сжать в ZIP|Сжать в 7z", string.Join("|", ExplorerProbe.Menu(h, new[] { e }, null, out _)));
+            Check("icons for all types", Formats.Extensions.All(x => File.Exists(Path.Combine(AppPaths.AppDir, "icons", x + ".ico"))));
             ShellMenu.Menu(false); ShellMenu.Types(false);
+            Check("the icons are off too", Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes\ArtCoreArchive.rar") == null);
             Check("the menu is off", !ShellMenu.MenuOn && !ShellMenu.TypesOn);
             Check("nothing of it stays", Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes\*\shell\ArtCoreArchive") == null && Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\ArtCore\ArtCoreArchive") == null);
         }
