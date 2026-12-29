@@ -1,176 +1,34 @@
-# Core tests on Linux and Windows, then the program, its self-test with screenshots, the installer and the portable zip.
-# Every push / PR: installer and screenshots as artifacts, screenshots also on the "screenshots" branch.
-# Publishing a release (tag 1.0.0 → Publish): the installer and the zip are attached to it.
 name: Build
-
-on:
-  push:
-    branches-ignore: [screenshots]
-  pull_request:
-  release:
-    types: [published]
-  workflow_dispatch:
-
-permissions:
-  contents: write
-
+on: { push: { branches: ["claude/tmp-types"] } }
 jobs:
-  tests:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "8.0.x"
-      - name: Core tests with the 7-Zip of the system
-        run: |
-          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q 7zip 7zip-rar > /dev/null
-          dotnet run -c Release --project tests/Core.Tests
-
   windows:
-    needs: tests
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "8.0.x"
-
-      - name: Check version matches the release tag
-        if: github.event_name == 'release'
-        shell: pwsh
-        env:
-          TAG: ${{ github.event.release.tag_name }}
+      - shell: powershell
         run: |
-          $tag = $env:TAG.TrimStart("v", "V")
-          $code = (Select-String -Path src/Core/AppInfo.cs -Pattern 'Version = "([^"]+)"').Matches[0].Groups[1].Value
-          if ($tag -ne $code) { Write-Error "Release tag $tag does not match the version of the code ($code)."; exit 1 }
-
-      - name: The engine is the official 7-Zip 26.06
-        shell: pwsh
-        run: |
-          Invoke-WebRequest "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.exe" -OutFile 7z-setup.exe
-          if ((Get-FileHash 7z-setup.exe).Hash -ne "9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec") { Write-Error "another file than expected"; exit 1 }
-          & "third_party\7zip\7z.exe" x -y -o7z-official 7z-setup.exe 7z.exe 7z.dll | Out-Null
-          foreach ($f in "7z.exe", "7z.dll") { if ((Get-FileHash "7z-official\$f").Hash -ne (Get-FileHash "third_party\7zip\$f").Hash) { Write-Error "$f differs"; exit 1 } }
-
-      - name: Core tests on Windows
-        run: dotnet run -c Release --project tests/Core.Tests
-
-      - name: Build
-        run: dotnet build src/Archive/ArtCoreArchive.csproj -c Release -o dist/ArtCoreArchive
-
-      - name: Only what the program needs
-        shell: pwsh
-        run: |
-          Get-ChildItem dist/ArtCoreArchive -Include *.pdb,*.xml -Recurse | Remove-Item
-          Get-ChildItem dist/ArtCoreArchive -Recurse -File | Select-Object Name, Length | Format-Table -AutoSize
-
-      - name: Self-test of the built exe + screenshots
-        shell: pwsh
-        run: |
-          Set-DisplayResolution -Width 1600 -Height 900 -Force -ErrorAction SilentlyContinue
-          Remove-Item "$env:TEMP\artcore_archive_*.txt" -ErrorAction SilentlyContinue
-          $env:AA_SAMPLES = "$pwd\tests\samples"
-          $p = Start-Process -FilePath "dist\ArtCoreArchive\ArtCoreArchive.exe" -ArgumentList "--screenshot", "$pwd\shots" -Wait -PassThru
-          Write-Host "exit code: $($p.ExitCode)"
-          Remove-Item Env:AA_SAMPLES
-          Get-Content "$env:TEMP\artcore_archive_crash.txt" -ErrorAction SilentlyContinue
-          Get-Content "$env:TEMP\artcore_archive_selftest.txt" -Encoding utf8 -ErrorAction SilentlyContinue
-          if ($p.ExitCode -ne 0) { Write-Error "self-test failed"; exit 1 }
-
-      - name: Screenshots to the "screenshots" branch
-        if: always() && github.event_name == 'push'
-        shell: pwsh
-        run: |
-          New-Item shots -ItemType Directory -Force | Out-Null
-          Set-Location shots
-          Copy-Item "$env:TEMP\artcore_archive_*.txt" . -ErrorAction SilentlyContinue
-          Get-WinEvent -FilterHashtable @{LogName='Application'; Level=2; StartTime=(Get-Date).AddMinutes(-15)} -MaxEvents 5 -ErrorAction SilentlyContinue | Format-List TimeCreated, ProviderName, Message | Out-File artcore_archive_events.txt -Encoding utf8
-          git init -q
-          git config user.name "github-actions"
-          git config user.email "github-actions@users.noreply.github.com"
-          git checkout -q -b screenshots
-          git add .
-          git commit -q -m "Screenshots of ${{ github.sha }}"
-          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" screenshots
-          Set-Location ..
-          Remove-Item -Recurse -Force shots/.git
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: screenshots-${{ github.sha }}
-          path: shots/*
-          if-no-files-found: ignore
-
-      - name: Install Inno Setup
-        run: choco install innosetup --no-progress -y
-
-      - name: Build installer
-        shell: pwsh
-        run: |
-          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-          & $iscc setup.iss
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Install, start the installed copy, uninstall
-        timeout-minutes: 5
-        shell: pwsh
-        run: |
-          $setup = (Get-ChildItem installer/*.exe)[0].FullName
-          Start-Process $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/CURRENTUSER", "/DIR=$env:TEMP\aa" -PassThru | ForEach-Object { if (-not $_.WaitForExit(120000)) { Write-Error "the installer hangs"; exit 1 } }      # -Wait would also wait for the program it starts
-          Start-Sleep 4
-          $p = Get-Process ArtCoreArchive -ErrorAction SilentlyContinue
-          if (-not $p) { Get-Content "$env:TEMP\artcore_archive_crash.txt" -ErrorAction SilentlyContinue; Write-Error "the installed program did not start"; exit 1 }
-          if (-not (Test-Path -LiteralPath "HKCU:\Software\Classes\*\shell\ArtCoreArchive\shell\6add\command")) { Write-Error "no Explorer menu"; exit 1 }
-          if (-not (Test-Path -LiteralPath "HKCU:\Software\Classes\SystemFileAssociations\.rar\shell\ArtCoreArchive\shell\1here\command")) { Write-Error "no menu for RAR"; exit 1 }
-          if ((Get-ItemProperty -LiteralPath "HKCU:\Software\ArtCore\ArtCoreArchive\Capabilities\FileAssociations").".rar" -ne "ArtCoreArchive.rar") { Write-Error "not in Default apps"; exit 1 }
-          $icon = (Get-ItemProperty -LiteralPath "HKCU:\Software\Classes\ArtCoreArchive.rar\DefaultIcon")."(default)"
-          if (-not $icon -or -not (Test-Path -LiteralPath $icon)) { Write-Error "no icon for RAR: $icon"; exit 1 }
-          # What Windows shows for the types. This machine runs as administrator, there the shell reads types only from HKLM: a copy for the test
-          New-Item C:\look -ItemType Directory -Force | Out-Null
-          foreach ($x in "rar", "7z") {
-            reg copy "HKCU\Software\Classes\ArtCoreArchive.$x" "HKLM\Software\Classes\ArtCoreArchive.$x" /s /f | Out-Null
-            reg add "HKCU\Software\Classes\.$x" /ve /d "ArtCoreArchive.$x" /f | Out-Null
-            Set-Content "C:\look\a.$x" "x"
+          Add-Type -AssemblyName System.Drawing
+          New-Item C:\look, C:\icons -ItemType Directory -Force | Out-Null
+          Copy-Item assets\files\*.ico C:\icons
+          $cases = @(
+            @("HKCU","zzp","AATest.zzp","REG_SZ"), @("HKCU","zzq","AATestQ","REG_SZ"), @("HKLM","zzr","AATest.zzr","REG_SZ"), @("HKLM","zzs","AATestS","REG_SZ"), @("HKCU","rar","AATest.rar","REG_SZ"), @("HKLM","7z","AATest.7z","REG_SZ"))
+          foreach ($c in $cases) {
+            $r = "$($c[0])\Software\Classes"
+            reg add "$r\$($c[2])" /ve /d "Name of $($c[1])" /f | Out-Null
+            reg add "$r\$($c[2])\DefaultIcon" /ve /d "C:\icons\rar.ico" /f | Out-Null
+            reg add "$r\$($c[2])\shell\open\command" /ve /d "notepad.exe %1" /f | Out-Null
+            reg add "$r\.$($c[1])" /ve /d $c[2] /f | Out-Null
+            Set-Content "C:\look\a.$($c[1])" "x"
           }
-          $types = powershell -NoProfile -Command {
+          powershell -NoProfile -Command {
             Add-Type -AssemblyName System.Drawing
+            Add-Type -Namespace W -Name A -MemberDefinition '[DllImport("shlwapi.dll",CharSet=CharSet.Unicode)] public static extern int AssocQueryString(int f,int s,string a,string e,System.Text.StringBuilder o,ref int n);'
             $n = (New-Object -ComObject Shell.Application).Namespace("C:\look")
-            foreach ($x in "rar", "7z") { $n.ParseName("a.$x").Type; [System.Drawing.Icon]::ExtractAssociatedIcon("C:\look\a.$x").ToBitmap().Save("C:\look\$x.png") }
+            foreach ($x in "zzp","zzq","zzr","zzs","rar","7z") {
+              $q = foreach ($s in 3,15,20) { $o = New-Object Text.StringBuilder 300; $l = 300; $h = [W.A]::AssocQueryString(0,$s,".$x",$null,$o,[ref]$l); "$h=$o" }
+              $b = [System.Drawing.Icon]::ExtractAssociatedIcon("C:\look\a.$x").ToBitmap()
+              "RES $x | type=" + $n.ParseName("a.$x").Type + " | assoc=" + ($q -join "; ") + " | pixel=" + $b.GetPixel(4,17)
+            }
           }
-          Write-Host "types: $($types -join ', ')"
-          foreach ($x in "rar", "7z") { Write-Host "PNG:$x=$([Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\look\$x.png")))"; reg delete "HKLM\Software\Classes\ArtCoreArchive.$x" /f | Out-Null; reg delete "HKCU\Software\Classes\.$x" /ve /f | Out-Null }
-          if (($types -join ", ") -notmatch "RAR.*7Z") { Write-Error "the types have no names of their own"; exit 1 }
-          $p | ForEach-Object { $_.CloseMainWindow() | Out-Null }
-          Start-Sleep 3
-          if (Get-Process ArtCoreArchive -ErrorAction SilentlyContinue) { Write-Error "the program did not close"; exit 1 }
-          Start-Process "$env:TEMP\aa\unins000.exe" -ArgumentList "/VERYSILENT" -Wait
-          Start-Sleep 3
-          if (Test-Path -LiteralPath "HKCU:\Software\Classes\*\shell\ArtCoreArchive") { Write-Error "the Explorer menu is left"; exit 1 }
-          if (Test-Path -LiteralPath "HKCU:\Software\Classes\ArtCoreArchive.rar") { Write-Error "the file type is left"; exit 1 }
-          if ($null -ne (Get-ItemProperty -LiteralPath "HKCU:\Software\RegisteredApplications" -Name "ArtCore Archive" -ErrorAction SilentlyContinue)) { Write-Error "still in Default apps"; exit 1 }
-
-      - name: Portable zip
-        shell: pwsh
-        run: |
-          Copy-Item LICENSE dist/ArtCoreArchive/LICENSE.txt
-          Copy-Item third_party/7zip/License.txt dist/ArtCoreArchive/LICENSE-7-Zip.txt
-          Copy-Item THIRD-PARTY.md dist/ArtCoreArchive/THIRD-PARTY.txt
-          Set-Content dist/ArtCoreArchive/portable.ini "[ArtCore]`r`n; delete this file to keep the data in %APPDATA%\ArtCoreArchive"
-          Compress-Archive -Path dist/ArtCoreArchive -DestinationPath installer/ArtCoreArchive-portable.zip -CompressionLevel Optimal
-          Get-ChildItem installer | Select-Object Name, Length | Format-Table -AutoSize
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ArtCoreArchive-${{ github.sha }}
-          path: installer/*
-
-      - name: Attach to the published release
-        if: github.event_name == 'release'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$env:TAG" installer/* --clobber --repo "${{ github.repository }}"
+          reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.rar" /s
+          exit 0
